@@ -36,17 +36,24 @@ body {
 :where(input, textarea)::placeholder { color: var(--vscode-input-placeholderForeground); }
 /* 펼친 목록까지 꾸밀 수 있는 브라우저(Chromium base-select)에서만: 둥근 목록, 고른 값 강조. 아니면 기본 목록 */
 @supports (appearance: base-select) {
-	:where(select) { appearance: base-select; display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
-	:where(select)::picker-icon { content: "\eab4"; margin-left: auto; font: 14px/1 codicon; color: var(--vscode-descriptionForeground); }
+	:where(select) { appearance: base-select; display: inline-flex; align-items: center; gap: 6px; overflow: hidden; cursor: pointer; }
+	:where(select) selectedcontent { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+	:where(select)::picker-icon { content: "\eab4"; flex: none; margin-left: auto; font: 14px/1 codicon; color: var(--vscode-descriptionForeground); }
 	:where(select)::picker(select) {
 		appearance: base-select; margin-top: 2px; padding: 4px; border-radius: 8px;
 		color: var(--vscode-dropdown-foreground, var(--vscode-foreground)); background: var(--vscode-dropdown-background, var(--vscode-input-background));
 		border: 1px solid var(--vscode-dropdown-border, var(--ctl-border)); box-shadow: 0 6px 20px var(--vscode-widget-shadow, rgba(0, 0, 0, .45));
+		/* 긴 목록(이미지 폴더 등)은 12줄(옵션 28px)까지만 펼치고 스크롤 */
+		box-sizing: border-box; max-height: calc(12 * 28px + 10px); overflow-y: auto;
 	}
 	:where(select) option { min-height: 24px; padding: 2px 8px; border-radius: 5px; gap: 8px; cursor: pointer; }
 	:where(select) option:is(:hover, :focus-visible) { outline: none; background: var(--vscode-list-hoverBackground); }
-	:where(select) option:checked { background: var(--vscode-list-activeSelectionBackground); color: var(--vscode-list-activeSelectionForeground); }
-	:where(select) option::checkmark { order: 1; margin-left: auto; }
+	:where(select) option:checked {
+		background: color-mix(in srgb, var(--vscode-focusBorder) 28%, var(--vscode-dropdown-background, var(--vscode-input-background)));
+		color: var(--vscode-foreground); font-weight: 600;
+	}
+	:where(select) option::checkmark { content: "\eab2"; order: 1; margin-left: auto; font: 15px/1 codicon; }
+	:where(select) option:checked::checkmark { color: var(--vscode-foreground); }
 }
 /* 체크박스·라디오: 둥근 네모·원에 테마 강조색. 섹션 입력칸 규칙보다 우선하도록 일반 우선순위 */
 input[type="checkbox"]:not(.switch), input[type="radio"] {
@@ -57,7 +64,7 @@ input[type="checkbox"]:not(.switch), input[type="radio"] {
 input[type="checkbox"]:not(.switch) { border-radius: 4px; }
 input[type="radio"] { border-radius: 50%; }
 input[type="checkbox"]:not(.switch):is(:checked, :indeterminate) { background: var(--vscode-button-background); border-color: transparent; }
-input[type="checkbox"]:not(.switch):checked::before { content: ""; width: 8px; height: 4px; margin-top: -2px; border: solid var(--vscode-button-foreground); border-width: 0 0 2px 2px; transform: rotate(-45deg); }
+input[type="checkbox"]:not(.switch):checked::before { content: "\eab2"; font: 12px/1 codicon; color: var(--vscode-button-foreground); }
 input[type="checkbox"]:not(.switch):indeterminate::before { content: ""; width: 8px; height: 2px; border-radius: 1px; background: var(--vscode-button-foreground); }
 input[type="radio"]:checked { border: 5px solid var(--vscode-button-background); background: var(--vscode-button-foreground); }
 input:is([type="checkbox"], [type="radio"]):focus-visible { outline: none; box-shadow: 0 0 0 2px var(--ctl-ring); }
@@ -188,6 +195,14 @@ button.icon:hover { opacity: 1; background: var(--vscode-toolbar-hoverBackground
 	background: color-mix(in srgb, var(--vscode-foreground) 5%, var(--vscode-sideBar-background));
 	box-shadow: inset 0 1px 0 color-mix(in srgb, var(--vscode-foreground) 6%, transparent);
 }
+/* 우측 패널 상·하 최대화: 접힌 쪽은 탭 줄(34px)만 남겨 탭 클릭으로 즉시 복원한다 */
+.right-panel-top > .pane.collapsed { padding-bottom: 0; }
+.pane.collapsed > .tab-bar { padding: 4px 6px; border-bottom: none; }
+.pane.collapsed > .tab-bar button[role="tab"] { opacity: .68; }
+.pane.collapsed > .tab-bar .tab-pill.current { opacity: .38 !important; }
+.pane.collapsed > .tab-body { display: none; }
+.tab-bar .pane-maximize { flex: none; padding: 3px; }
+.tab-bar .pane-maximize[aria-pressed="true"] { opacity: 1; color: var(--vscode-focusBorder); }
 .resizer.collapsed { width: 0; visibility: hidden; }
 .pane > .tab-body { --pad: 5px; padding: var(--pad); }
 .canvas-frame > .tab-body:has(.code-editor) { padding: 0; }
@@ -578,17 +593,19 @@ body.vscode-light .code-editor:not(.custom-theme) .cm-mapper-to-java, body.vscod
 .style-subgrid { display: flex; flex-direction: column; gap: 6px; padding: 6px; border-radius: 5px; background: color-mix(in srgb, var(--vscode-editor-background) 55%, transparent); border: 1px solid color-mix(in srgb, var(--vscode-panel-border) 50%, transparent); }
 .style-field { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .style-field-label { font-size: 10.5px; color: var(--vscode-descriptionForeground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.style-field:has(.is-set, .style-align-btn.active) > .style-field-label { color: var(--vscode-foreground); font-weight: 600; }
 .style-ctl {
 	box-sizing: border-box; width: 100%; min-width: 0; height: 24px; padding: 0 6px;
 	border: 1px solid var(--vscode-input-border, var(--vscode-panel-border)); border-radius: 4px;
 	background: var(--vscode-input-background); color: var(--vscode-input-foreground);
 	font-family: var(--vscode-editor-font-family, monospace); font-size: 11.5px; line-height: 22px;
 }
-.style-ctl:focus { outline: none; border-color: var(--vscode-focusBorder); }
-.style-ctl.is-set { box-shadow: inset 2px 0 0 0 var(--vscode-focusBorder); }
+.style-ctl:focus, .style-swatch:focus-visible { outline: none; border-color: var(--vscode-focusBorder); box-shadow: none; }
+.style-ctl.is-set { color: var(--vscode-foreground); font-weight: 500; }
 .style-ctl::placeholder { color: color-mix(in srgb, var(--vscode-descriptionForeground) 70%, transparent); }
-.style-color-row { display: flex; align-items: center; gap: 4px; min-width: 0; }
-.style-color-row .style-ctl { flex: 1; padding: 0 5px; }
+.style-color-row, .style-img-row { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.style-color-row .style-ctl, .style-img-row .style-ctl { flex: 1; padding: 0 5px; }
+.style-img-pick { flex: none; padding: 3px; font-size: 14px; }
 .style-swatch {
 	flex: none; width: 24px; height: 24px; padding: 1px; cursor: pointer;
 	border: 1px solid var(--vscode-input-border, var(--vscode-panel-border)); border-radius: 4px;
@@ -633,6 +650,65 @@ body.vscode-light .code-editor:not(.custom-theme) .cm-mapper-to-java, body.vscod
 .style-css-decl { word-break: break-all; color: var(--vscode-foreground); }
 .style-css-decl.overridden { text-decoration: line-through; opacity: 0.48; }
 .style-css-prop { color: var(--vscode-descriptionForeground); }
+
+/* 이미지 피커 팝업(ui/imagePicker.tsx) */
+.image-picker { width: min(600px, calc(100vw - 32px)); height: min(500px, calc(100vh - 32px)); }
+.image-picker-body { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 8px; padding: 10px 12px 8px; overflow: hidden; }
+.image-picker-filter { flex: none; display: flex; align-items: center; gap: 6px; }
+.image-picker-folder { flex: 3 1 0; min-width: 0; font-size: 12px; }
+.image-picker-filter > input { flex: 2 1 0; min-width: 0; font-size: 12px; }
+.image-picker-count { flex: none; font-size: 11px; color: var(--vscode-descriptionForeground); font-variant-numeric: tabular-nums; }
+.image-picker-result {
+	flex: none; display: flex; align-items: center; gap: 8px; padding-top: 8px;
+	border-top: 1px solid color-mix(in srgb, var(--vscode-panel-border) 65%, transparent);
+}
+.image-picker-result > span:first-child { flex: none; font-size: 11.5px; font-weight: 500; color: var(--vscode-descriptionForeground); }
+.image-picker-prefix { flex: none; max-width: 140px; height: 24px; padding: 0 6px; font-size: 11.5px; }
+.image-picker-value {
+	flex: 1; min-width: 0; padding: 4px 8px; border-radius: 5px; font-size: 12px;
+	font-family: var(--vscode-editor-font-family, monospace); color: var(--vscode-foreground);
+	background: color-mix(in srgb, var(--vscode-sideBar-background) 85%, transparent);
+	border: 1px solid color-mix(in srgb, var(--vscode-panel-border) 70%, transparent);
+	overflow: hidden; text-overflow: ellipsis; white-space: nowrap; user-select: text;
+}
+.image-picker-value.empty { color: var(--vscode-descriptionForeground); font-family: var(--vscode-font-family); }
+.image-picker-grid-wrap { flex: 1; min-height: 0; overflow: auto; padding: 2px; }
+.image-picker-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 8px; }
+.image-tile {
+	display: flex; flex-direction: column; align-items: stretch; gap: 4px; padding: 6px; text-align: left; cursor: pointer;
+	border: 1px solid var(--vscode-panel-border); border-radius: 6px; background: var(--vscode-sideBar-background); color: var(--vscode-foreground);
+	min-width: 0; transition: background-color .12s ease, border-color .12s ease, box-shadow .12s ease;
+}
+.image-tile:focus { outline: none; }
+.image-tile:focus-visible { outline: none; border-color: var(--vscode-focusBorder); box-shadow: 0 0 0 2px var(--ctl-ring); }
+.image-tile:hover { background: var(--vscode-list-hoverBackground); border-color: color-mix(in srgb, var(--vscode-focusBorder) 60%, var(--vscode-panel-border)); }
+.image-tile.selected {
+	border-color: var(--vscode-focusBorder);
+	box-shadow: 0 0 0 1px var(--vscode-focusBorder);
+	background: color-mix(in srgb, var(--vscode-focusBorder) 18%, var(--vscode-sideBar-background));
+}
+.image-tile.selected:focus-visible { box-shadow: 0 0 0 1px var(--vscode-focusBorder), 0 0 0 3px var(--ctl-ring); }
+.image-tile.selected .image-name { font-weight: 600; }
+.image-thumb {
+	position: relative;
+	height: 68px; display: flex; align-items: center; justify-content: center; overflow: hidden; border-radius: 4px; padding: 4px; box-sizing: border-box;
+	background-color: #e6e6e6;
+	background-image: linear-gradient(45deg, #cccccc 25%, transparent 25%, transparent 75%, #cccccc 75%),
+		linear-gradient(45deg, #cccccc 25%, transparent 25%, transparent 75%, #cccccc 75%);
+	background-size: 12px 12px;
+	background-position: 0 0, 6px 6px;
+}
+.image-thumb .image-tile-check.codicon {
+	position: absolute; top: 4px; right: 4px; width: 16px; height: 16px; border-radius: 50%;
+	display: inline-flex; align-items: center; justify-content: center; font-size: 16px; line-height: 1;
+	color: var(--vscode-button-background, var(--vscode-focusBorder));
+	background: radial-gradient(circle, var(--vscode-button-foreground, #fff) 54%, transparent 56%);
+	filter: drop-shadow(0 1px 2px rgba(0, 0, 0, .35));
+}
+.image-thumb img { max-width: 100%; max-height: 100%; object-fit: contain; display: block; }
+.image-name { font-size: 11.5px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.image-path { font-size: 10px; color: var(--vscode-descriptionForeground); font-family: var(--vscode-editor-font-family, monospace); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.image-picker-clear { margin-right: auto; }
 
 .tree-row { display: flex; align-items: center; gap: 6px; line-height: 24px; height: 24px; padding: 0 4px; border-radius: 3px; white-space: nowrap; cursor: pointer; user-select: none; }
 .tree-row { font-family: var(--panel-font-family, var(--vscode-editor-font-family, monospace)); }
@@ -980,7 +1056,8 @@ input[type="checkbox"].switch:focus-visible { outline: 1px solid var(--vscode-fo
 .edit {
 	box-sizing: border-box; width: 100%; margin: 0; padding: 0 4px; font: inherit;
 	color: var(--vscode-input-foreground); background: var(--vscode-input-background);
-	border: 1px solid var(--vscode-focusBorder); outline: none;
+	/* Property·Event·Style 값 편집칸: 테두리만(공통 입력칸의 포커스 링 그림자는 끈다) */
+	border: 1px solid var(--vscode-focusBorder); outline: none; box-shadow: none;
 }
 .kv td:has(.edit) { padding: 0; }
 .kv .edit { height: 20px; display: block; }

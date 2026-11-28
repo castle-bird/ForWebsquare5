@@ -5,8 +5,11 @@ import { defOf, parseXml, type XmlNode } from '../core/xmlModel';
 import { scriptBody } from '../core/edit';
 import { errorMessage } from '../core/errors';
 import type { CssRuleSource, ToWebview } from '../core/protocol';
-import { ENGINE_PAGE, contextPaths, fromWebPath, useContextPaths } from '../project/paths';
-import { scopeCss, stylesheetFiles } from '../project/styles';
+import { ENGINE_PAGE, contextPaths } from '../core/webPath';
+import { contextPathsOf, fromWebPath, useContextPaths } from '../project/paths';
+import { detectContextPaths } from '../project/contextPath';
+import { findWebImages } from '../project/images';
+import { resolveStyleUrls, scopeCss, stylesheetFiles } from '../project/styles';
 import { attachFrames } from '../project/frames';
 import { engineModules } from '../project/modules';
 import { annotate, loadComponents, type ComponentDef } from '../project/components';
@@ -23,27 +26,44 @@ export async function documentMessage(document: vscode.TextDocument, webview: vs
 		const script = typeof body === 'string' ? { text: '', note: body } : { text: body.text };
 		const frames: Record<number, { frame?: XmlNode; frameError?: string }> = {};
 		const urls: Record<number, string> = {};
+		const styleUrls: Record<number, string> = {};
+		const toUri = (p: string) => webview.asWebviewUri(vscode.Uri.file(p)).toString();
+		// 화면 속 이미지 주소는 엔진 페이지 기준(컨텍스트 경로를 뗀다). 웹 루트 밖·외부·잘못된 주소는 그 이미지만 비워 둔다
+		const imageUrl = (src: string) => {
+			try {
+				return toUri(fromWebPath(webRoot, src, ENGINE_PAGE));
+			} catch {
+				return undefined;
+			}
+		};
 		if (root) {
 			annotate(root, defs, udcs);
 			await attachFrames(root, document.uri.fsPath, webRoot, defs, udcs);
-			const images = (n: XmlNode, inFrame = false) => {
-				if (defOf(n, defs)?.realType === 'image' && n.attrs.src && !/^[a-z]+:/i.test(n.attrs.src)) {
-					const url = webview.asWebviewUri(vscode.Uri.file(fromWebPath(webRoot, n.attrs.src, ENGINE_PAGE))).toString();
-					if (inFrame) { n.url = url; } else { urls[n.index] = url; }
+			// 하위 화면 노드는 frame에 실어 보내므로 노드에 직접, 이 화면 노드는 index별 표로(웹뷰가 파싱한 트리에 붙인다)
+			const resolve = (n: XmlNode, inFrame = false) => {
+				const url = defOf(n, defs)?.realType === 'image' && n.attrs.src ? imageUrl(n.attrs.src) : undefined;
+				const renderStyle = n.attrs.style ? resolveStyleUrls(n.attrs.style, webRoot, toUri) : undefined;
+				if (inFrame) {
+					if (url) { n.url = url; }
+					if (renderStyle) { n.renderStyle = renderStyle; }
+				} else {
+					if (url) { urls[n.index] = url; }
+					if (renderStyle) { styleUrls[n.index] = renderStyle; }
+					if (n.frame || n.frameError) {
+						frames[n.index] = { ...n.frame && { frame: n.frame }, ...n.frameError && { frameError: n.frameError } };
+					}
 				}
-				if (!inFrame && (n.frame || n.frameError)) {
-					frames[n.index] = { ...n.frame && { frame: n.frame }, ...n.frameError && { frameError: n.frameError } };
-				}
-				n.children.forEach(c => images(c, inFrame));
-				if (n.frame) { images(n.frame, true); }
+				n.children.forEach(c => resolve(c, inFrame));
+				if (n.frame) { resolve(n.frame, true); }
 			};
-			images(root);
+			resolve(root);
 		}
 		return {
 			...base, script,
 			...udcs.size && { udcs: [...udcs] },
 			...Object.keys(frames).length && { frames },
 			...Object.keys(urls).length && { urls },
+			...Object.keys(styleUrls).length && { styleUrls },
 		};
 	} catch (e) {
 		return { ...base, error: String(e), script: { text: '', note: String(e) } };
@@ -67,26 +87,36 @@ export async function loadDefinitions(uri: vscode.Uri, webRoot?: string): Promis
 }
 
 /**
- * 파일별 CSS 변환 결과. 글자와 웹뷰 주소 모양이 그대로면 다시 파싱하지 않는다
+ * 파일별 CSS 변환 결과. 글자·웹뷰 주소 모양·컨텍스트 경로가 그대로면 다시 파싱하지 않는다
  * (큰 테마 CSS는 변환에 수백 ms가 걸리고 그동안 확장 호스트가 멈춘다. 화면을 열 때마다 반복하지 않게)
  */
-const scopedCss = new Map<string, { text: string; uriBase: string; css: string; imports: string[]; errors: string[]; rules: CssRuleSource[] }>();
+const scopedCss = new Map<string, { text: string; uriBase: string; contexts: string; css: string; imports: string[]; errors: string[]; rules: CssRuleSource[] }>();
 
-/** 웹 루트별 컨텍스트 경로 설정. 경로를 계산할 때마다 설정을 읽지 않게 기억하고, 바뀌면 비운다(CSS url() 변환 결과도) */
+/** 웹 루트별 자동 감지한 컨텍스트 경로(설정이 비었을 때만 쓴다) */
+const detected = new Map<string, string[]>();
+
+/** 디자이너를 열 때: 프로젝트 배포 설정(Eclipse Tomcat·WTP·Spring Boot)에서 컨텍스트 경로를 다시 찾아 둔다 */
+export async function detectContexts(webRoot: string): Promise<void> {
+	detected.set(webRoot, await detectContextPaths(webRoot).catch(() => []));
+}
+
+/**
+ * 웹 루트별 컨텍스트 경로: 설정(`/`만 적으면 ROOT로 고정) → 없으면 자동 감지.
+ * 경로를 계산할 때마다 설정을 읽지 않게 기억하고, 설정이 바뀌면 비운다
+ */
 export function registerContextPaths(context: vscode.ExtensionContext): void {
-	const cache = new Map<string, string[]>();
+	const configured = new Map<string, string[] | undefined>();
 	useContextPaths(root => {
-		let paths = cache.get(root);
-		if (!paths) {
-			paths = contextPaths(vscode.workspace.getConfiguration('for-websquare5', vscode.Uri.file(root)).get('contextPath'));
-			cache.set(root, paths);
+		if (!configured.has(root)) {
+			const value = vscode.workspace.getConfiguration('for-websquare5', vscode.Uri.file(root)).get<unknown>('contextPath');
+			const set = (Array.isArray(value) ? value : [value]).some(v => typeof v === 'string' && v.trim());
+			configured.set(root, set ? contextPaths(value) : undefined);
 		}
-		return paths;
+		return configured.get(root) ?? detected.get(root) ?? [];
 	});
 	context.subscriptions.push(vscode.workspace.onDidChangeConfiguration(e => {
 		if (e.affectsConfiguration('for-websquare5.contextPath')) {
-			cache.clear();
-			scopedCss.clear();
+			configured.clear();
 		}
 	}));
 }
@@ -101,16 +131,16 @@ export async function loadStyles(document: vscode.TextDocument, webview: vscode.
 		const toUri = (p: string) => webview.asWebviewUri(vscode.Uri.file(p)).toString();
 		for (let i = 0; i < files.length; i++) {
 			const { file, root } = files[i], text = texts[i];
-			const key = `${root}\n${file}`, uriBase = toUri(root);
+			const key = `${root}\n${file}`, uriBase = toUri(root), contexts = contextPathsOf(root).join('\n');
 			if (text === undefined) {
 				scopedCss.delete(key);
 				failed.push(path.relative(root, file));
 				continue;
 			}
 			let scoped = scopedCss.get(key);
-			if (scoped?.text !== text || scoped.uriBase !== uriBase) {
+			if (scoped?.text !== text || scoped.uriBase !== uriBase || scoped.contexts !== contexts) {
 				const fileImports: string[] = [], errors: string[] = [], fileRules: CssRuleSource[] = [];
-				scoped = { text, uriBase, css: scopeCss(text, file, root, toUri, fileImports, errors, fileRules), imports: fileImports, errors, rules: fileRules };
+				scoped = { text, uriBase, contexts, css: scopeCss(text, file, root, toUri, fileImports, errors, fileRules), imports: fileImports, errors, rules: fileRules };
 				scopedCss.set(key, scoped);
 			}
 			css.push(scoped.css);
@@ -135,4 +165,11 @@ export async function loadModules(webRoot: string): Promise<Extract<ToWebview, {
 	} catch (e) {
 		return { type: 'modules', files: [], error: `공통 JS 목록(websquare/config.xml) 읽기 실패: ${errorMessage(e)}` };
 	}
+}
+
+/** 이미지 피커: 웹 루트 안 이미지(웹 루트 기준 경로·썸네일 주소)와 새 주소에 붙일 컨텍스트 경로 */
+export async function loadImages(webRoot: string, webview: vscode.Webview): Promise<Extract<ToWebview, { type: 'images' }>> {
+	// 이미 웹 루트 기준 경로라 컨텍스트 경로를 떼는 fromWebPath를 거치지 않는다
+	const items = (await findWebImages(webRoot)).map(web => ({ path: web, uri: webview.asWebviewUri(vscode.Uri.file(path.join(webRoot, web))).toString() }));
+	return { type: 'images', items, contextPaths: [...contextPathsOf(webRoot)] };
 }

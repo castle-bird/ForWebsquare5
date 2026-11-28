@@ -10,12 +10,14 @@ import { DataEditor } from './dataEditor';
 import { SubmissionEditor } from './submissionEditor';
 import { ChoicesEditor, choicesKind, type ChoicesKind } from './choicesEditor';
 import { GridCellsEditor } from './gridCellsEditor';
+import { ImagePickerDialog, srcPickRequest, type ImagePickerRequest } from './imagePicker';
 
 type Popup = { key: string; error?: string; busy?: boolean } & (
 	| { kind: 'data'; id: string }
 	| { kind: 'submission'; initial: SubmissionFields; source?: { id?: string; index: number } }
 	| { kind: 'choices'; index: number; id?: string; choices: ChoicesKind }
-	| { kind: 'gridCells'; index: number; id?: string });
+	| { kind: 'gridCells'; index: number; id?: string }
+	| ({ kind: 'image' } & ImagePickerRequest));
 
 export function useEditorPopups(openEventHandler: ReturnType<typeof useEventHandler>, revealSubmissions: () => void) {
 	const doc = useEditorStore(s => s.doc), defs = useEditorStore(s => s.defs), setSelected = useEditorStore(s => s.setSelected);
@@ -80,11 +82,20 @@ export function useEditorPopups(openEventHandler: ReturnType<typeof useEventHand
 		setSelected(grid.index);
 		setPopups(curr => [...curr.filter(p => p.kind !== 'gridCells'), { key: `gridCells:${grid.attrs.id ?? grid.index}`, kind: 'gridCells', index: grid.index, id: grid.attrs.id }]);
 	};
+	const openImagePicker = (req: ImagePickerRequest) => {
+		setPopups(curr => [...curr.filter(p => p.kind !== 'image'), { key: `image:${crypto.randomUUID()}`, kind: 'image', ...req }]);
+	};
 	const openEditor = (index: number) => {
 		const n = body && nodeAt(body, index);
 		// 그리드(칸 밖 빈 곳·Outline): 칸 속성 표
 		if (n && isWs(n, 'gridView')) { openGridCells(n); return true; }
-		const kind = n && choicesKind(n, defOf(n, defs?.defs));
+		const def = n && defOf(n, defs?.defs);
+		if (n && def?.realType === 'image') {
+			setSelected(index);
+			openImagePicker(srcPickRequest(n, value => useEditorStore.getState().editAttr('src', value, index)));
+			return true;
+		}
+		const kind = n && choicesKind(n, def);
 		if (!n || !kind) { return false; }
 		setSelected(index);
 		setPopups(curr => [...curr.filter(p => p.kind !== 'choices'), { key: `choices:${n.attrs.id ?? index}`, kind: 'choices', index, id: n.attrs.id, choices: kind }]);
@@ -114,6 +125,9 @@ export function useEditorPopups(openEventHandler: ReturnType<typeof useEventHand
 				return grid && isWs(grid, 'gridView') && <GridCellsEditor key={p.key} {...common} grid={grid} defs={defs?.defs}
 					onApply={cells => { if (doc) { postPopupEdit({ type: 'editGridCells', version: doc.version, index: grid.index, popup: p.key, cells }); } }} />;
 			}
+			if (p.kind === 'image') {
+				return <ImagePickerDialog key={p.key} title={p.title} current={p.current} offsetIndex={offsetIndex} onConfirm={p.onPick} onClose={() => closePopup(p.key)} />;
+			}
 			const node = choicesNode(p);
 			return node && <ChoicesEditor key={p.key} {...common} node={node} kind={p.choices}
 				sources={dataCollection?.children.filter(c => isDataNode(c) && c.attrs.id).map(c => ({ nodeset: `data:${c.attrs.id}`,
@@ -121,5 +135,5 @@ export function useEditorPopups(openEventHandler: ReturnType<typeof useEventHand
 				onApply={fields => { if (doc) { postPopupEdit({ type: 'editChoices', version: doc.version, index: node.index, popup: p.key, fields }); } }} />;
 		})}
 	</>;
-	return { openSubmissionEditor, openDataPopup, openDataEditor, openGridCells, openEditor, editors };
+	return { openSubmissionEditor, openDataPopup, openDataEditor, openGridCells, openImagePicker, openEditor, editors };
 }

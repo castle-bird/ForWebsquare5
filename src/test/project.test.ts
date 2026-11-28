@@ -6,13 +6,16 @@ import * as path from 'path';
 import { parseXml, type XmlNode } from '../core/xmlModel';
 import { annotate, findDefinitionFile, isDefinitionDir, parseComponents, pickDefinitionFile } from '../project/components';
 import { convert, eclipseDeployRoots, findWpack, isWpackDir, pickWpack, publish, readWpackConfig, wpackArgs } from '../project/wpack';
-import { findEngineRoot, scopeCss, stylesheetFiles } from '../project/styles';
+import { findEngineRoot, resolveStyleUrls, scopeCss, stylesheetFiles } from '../project/styles';
+import { findWebImages } from '../project/images';
+import { detectContextPaths } from '../project/contextPath';
+import { contextPaths, screenContext, splitContext, toWebPath, withContext } from '../core/webPath';
 import { engineModules, udcNames } from '../project/modules';
 import { attachFrames } from '../project/frames';
 import { decodeXml, xmlEncoding } from '../project/encoding';
 import { cleanSample, findApiDocs, isApiDocsDir, loadApiDocs, parseApiEvents, parseApiMethods } from '../project/apiDocs';
 import { SCREEN, DEFS } from './helpers';
-import { cached, contextPaths, findDirs, fromWebPath, mapLimit, useContextPaths } from '../project/paths';
+import { cached, findDirs, fromWebPath, mapLimit, useContextPaths } from '../project/paths';
 import { eclipseUsage, findInstalls, isInside, unescapeProperty } from '../project/discover';
 
 suite('비동기 캐시', () => {
@@ -86,8 +89,19 @@ suite('웹 경로 경계', () => {
 
 	test('컨텍스트 경로: 접두사만 떼고 비슷한 이름·대소문자 다름·루트 밖은 그대로', () => {
 		const root = path.resolve('web-root');
-		assert.deepStrictEqual(contextPaths(['myapp/', '\\app', '/app/admin', '', '/']), ['/app/admin', '/myapp', '/app']);
+		assert.deepStrictEqual(contextPaths(['myapp/', '\\app', '/app/admin', '', '/', '/myapp']), ['/myapp', '/app', '/app/admin'], '입력 순서(첫 값이 대표)');
 		assert.deepStrictEqual(contextPaths('\\myapp/'), ['/myapp']);
+		// 화면 속 주소 규칙(웹뷰 이미지 피커와 공유): 긴 것부터 떼고, 상대 주소는 엔진 페이지 기준, 붙일 때는 화면이 쓰는 것 → 대표
+		assert.deepStrictEqual(splitContext('/app/admin/a.png', ['/app', '/app/admin']), { context: '/app/admin', path: '/a.png' });
+		assert.deepStrictEqual(splitContext('/myapp', ['/myapp']), { context: '/myapp', path: '/' });
+		assert.deepStrictEqual(splitContext('/myappX/a.png', ['/myapp']), { context: '', path: '/myappX/a.png' });
+		assert.strictEqual(toWebPath('/myapp/cm/a%20b.png?v=1', '/websquare/websquare.html', ['/myapp']), '/cm/a b.png');
+		assert.strictEqual(toWebPath('../cm/a.png', '/websquare/websquare.html', ['/myapp']), '/cm/a.png');
+		assert.strictEqual(toWebPath('http://cdn/a.png', '/websquare/websquare.html', []), undefined);
+		assert.strictEqual(withContext('/cm/a.png', '/myapp'), '/myapp/cm/a.png');
+		assert.strictEqual(screenContext('<w2:image src="/app/admin/a.png"/>', ['/app', '/app/admin']), '/app/admin');
+		assert.strictEqual(screenContext('<html/>', ['/myapp', '/other']), '/myapp');
+		assert.strictEqual(screenContext('<html/>', []), '');
 		useContextPaths(() => contextPaths(['myapp/', '/app', '/app/admin']));
 		try {
 			assert.strictEqual(fromWebPath(root, '/myapp/css/a.css', '/screens/main.xml'), path.join(root, 'css', 'a.css'));
@@ -105,6 +119,31 @@ suite('웹 경로 경계', () => {
 			assert.throws(() => fromWebPath(root, '/myapp/%2e%2e%2fsecret.xml', '/screens/main.xml'), /웹 루트 밖/);
 		} finally {
 			useContextPaths(() => []);
+		}
+	});
+
+	test('컨텍스트 경로 자동 감지: Tomcat 서버의 모듈 경로 → WTP context-root, Spring Boot', async () => {
+		const ws = fs.mkdtempSync(path.join(os.tmpdir(), 'ws5-ctx-'));
+		try {
+			const project = path.join(ws, 'PRJ'), webRoot = path.join(project, 'src', 'main', 'webapp');
+			fs.mkdirSync(path.join(project, '.settings'), { recursive: true });
+			fs.mkdirSync(webRoot, { recursive: true });
+			fs.writeFileSync(path.join(project, '.project'), '<projectDescription><name>PRJ</name></projectDescription>');
+			fs.writeFileSync(path.join(project, '.settings', 'org.eclipse.wst.common.component'), '<project-modules><wb-module deploy-name="PRJ"><property name="context-root" value="wtp"/></wb-module></project-modules>');
+			assert.deepStrictEqual(await detectContextPaths(webRoot), ['/wtp']);
+			fs.mkdirSync(path.join(ws, '.metadata'));
+			fs.mkdirSync(path.join(ws, 'Servers', 'Tomcat-config'), { recursive: true });
+			const server = (ctx: string) => fs.writeFileSync(path.join(ws, 'Servers', 'Tomcat-config', 'server.xml'),
+				`<Server><Service><Engine><Host><Context docBase="PRJ" path="${ctx}" source="org.eclipse.jst.jee.server:PRJ"/><Context docBase="OTHER" path="/other"/></Host></Engine></Service></Server>`);
+			server('/srv');
+			assert.deepStrictEqual(await detectContextPaths(webRoot), ['/srv'], '서버에 등록한 모듈 경로가 WTP 기본값보다 우선');
+			server('');
+			assert.deepStrictEqual(await detectContextPaths(webRoot), [], 'ROOT 배포면 WTP 값으로 넘어가지 않음');
+			fs.mkdirSync(path.join(project, 'src', 'main', 'resources'));
+			fs.writeFileSync(path.join(project, 'src', 'main', 'resources', 'application.yml'), 'server:\n  port: 8080\n  servlet:\n    context-path: /boot # 주석\nspring:\n  servlet:\n    context-path: /no\n');
+			assert.deepStrictEqual(await detectContextPaths(webRoot), ['/boot']);
+		} finally {
+			fs.rmSync(ws, { recursive: true, force: true });
 		}
 	});
 });
@@ -335,6 +374,34 @@ suite('styles', () => {
 			path.join(root, 'cm', 'base.css'), root, p => 'U:' + path.relative(root, p).split(path.sep).join('/'));
 		assert.ok(out.includes('.wse-page[data-name="html body"]:not(.x)'), out);
 		assert.ok(out.includes('url( "U:image/a(b).png" )'), out);
+	});
+	test('이미지 탐색(findWebImages)과 인라인 style url 치환(resolveStyleUrls): 생성 폴더·루트 밖 경로 제외', async () => {
+		const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ws5-imgs-'));
+		try {
+			fs.mkdirSync(path.join(root, 'cm', 'img'), { recursive: true });
+			fs.mkdirSync(path.join(root, 'node_modules', 'pkg'), { recursive: true });
+			fs.mkdirSync(path.join(root, '_wpack'), { recursive: true });
+			fs.mkdirSync(path.join(root, '.hidden'), { recursive: true });
+			fs.writeFileSync(path.join(root, 'cm', 'img', 'b.svg'), '');
+			fs.writeFileSync(path.join(root, 'cm', 'img', 'a.png'), '');
+			fs.writeFileSync(path.join(root, 'cm', 'img', 'readme.txt'), '');
+			fs.writeFileSync(path.join(root, 'node_modules', 'pkg', 'skip.png'), '');
+			fs.writeFileSync(path.join(root, '_wpack', 'skip.png'), '');
+			fs.writeFileSync(path.join(root, '.hidden', 'skip.png'), '');
+			assert.deepStrictEqual(await findWebImages(root), ['/cm/img/a.png', '/cm/img/b.svg']);
+			const toUri = (p: string) => 'U:' + path.relative(root, p).split(path.sep).join('/');
+			assert.strictEqual(resolveStyleUrls('background-image:url(/cm/img/a.png);color:red;', root, toUri), 'background-image:url("U:cm/img/a.png");color:red;');
+			assert.strictEqual(resolveStyleUrls('background-image:url(data:image/png;base64,AA);', root, toUri), undefined);
+			assert.strictEqual(resolveStyleUrls('background-image:url(/%2e%2e%2fsecret.png);', root, toUri), undefined, '웹 루트 밖 경로는 치환하지 않음');
+			useContextPaths(r => r === root ? ['/myapp'] : []);
+			try {
+				assert.strictEqual(resolveStyleUrls('background-image:url(/myapp/cm/img/a.png);', root, toUri), 'background-image:url("U:cm/img/a.png");', 'contextPath 접두사를 떼고 치환');
+			} finally {
+				useContextPaths(() => []);
+			}
+		} finally {
+			fs.rmSync(root, { recursive: true, force: true });
+		}
 	});
 });
 

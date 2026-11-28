@@ -30,6 +30,9 @@ export function matchingCssRules(element: Element, rules: CssRuleSource[]): numb
 type Specificity = [number, number, number];
 type Priority = [number, number, number, number, number, number];
 
+/** 명시도 비교(양수면 a가 높음) */
+const compareSpec = (a: Specificity, b: Specificity) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
+
 function comparePriority(a: Priority, b: Priority): number {
 	for (let i = 0; i < a.length; i++) {
 		if (a[i] !== b[i]) { return a[i] - b[i]; }
@@ -76,9 +79,7 @@ function selectorSpecificity(selector: string): Specificity {
 		let best: Specificity = [0, 0, 0];
 		for (const part of splitSelectors(inner)) {
 			const sp = selectorSpecificity(part);
-			if (sp[0] > best[0] || (sp[0] === best[0] && (sp[1] > best[1] || (sp[1] === best[1] && sp[2] > best[2])))) {
-				best = sp;
-			}
+			if (compareSpec(sp, best) > 0) { best = sp; }
 		}
 		a += best[0]; b += best[1]; c += best[2];
 		return ' ';
@@ -104,9 +105,7 @@ function bestMatchingSpecificity(element: Element, matchSelector: string): Speci
 		try {
 			if (!element.matches(part)) { continue; }
 			const sp = selectorSpecificity(part);
-			if (sp[0] > best[0] || (sp[0] === best[0] && (sp[1] > best[1] || (sp[1] === best[1] && sp[2] > best[2])))) {
-				best = sp;
-			}
+			if (compareSpec(sp, best) > 0) { best = sp; }
 		} catch {
 			// 브라우저가 지원하지 않는 하위 선택자는 건너뛴다.
 		}
@@ -159,6 +158,6 @@ export function matchedCssRules(element: Element, rules: CssRuleSource[], inline
 				return { prop, value, overridden: !!win && comparePriority(priority, win) < 0 };
 			}),
 		}))
-		.sort((a, b) => (b.spec[0] - a.spec[0]) || (b.spec[1] - a.spec[1]) || (b.spec[2] - a.spec[2]) || (b.index - a.index))
+		.sort((a, b) => compareSpec(b.spec, a.spec) || b.index - a.index)
 		.map(({ index, rule, decls }) => ({ index, rule, decls }));
 }

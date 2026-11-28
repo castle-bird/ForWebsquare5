@@ -1,6 +1,140 @@
 export type BoxSide = 'top' | 'right' | 'bottom' | 'left';
 export type BoxSides = Record<BoxSide, string | undefined>;
 
+interface StyleCapabilities {
+	editable: boolean;
+	width: boolean;
+	height: boolean;
+	marginX: boolean;
+	marginY: boolean;
+	padding: boolean;
+	typography: boolean;
+	textAlign: boolean;
+	lineHeight: boolean;
+	backgroundColor: boolean;
+	backgroundImage: boolean;
+	border: boolean;
+	borderRadius: boolean;
+	opacity: boolean;
+	display: boolean;
+	flexContainer: boolean;
+	position: boolean;
+	overflow: boolean;
+}
+
+const NON_VISUAL_TAGS = new Set([
+	'html', 'head', 'title', 'meta', 'link', 'script', 'style', 'model',
+	'datacollection', 'datalist', 'datamap', 'linkeddatalist', 'columninfo', 'keyinfo', 'key',
+	'submission', 'choices', 'item', 'itemset', 'attributes', 'historyinfo', 'history',
+]);
+const CONTAINER_TYPES = new Set([
+	'body', 'group', 'section', 'article', 'nav', 'aside', 'wframe', 'generator',
+	'tabControl', 'content', 'accordion', 'panels', 'windowContainer', 'floatingLayer',
+]);
+const BG_IMAGE_TYPES = new Set([...CONTAINER_TYPES, 'trigger', 'button', 'anchor', 'textbox', 'tabs']);
+const NO_TYPOGRAPHY_TYPES = new Set(['image', 'iframe', 'fusionchart', 'upload', 'multiupload']);
+const WIDGET_NO_TEXT_LAYOUT = new Set(['gridView', 'pageList', 'calendar', 'treeview', 'radio', 'checkbox']);
+const INLINE_TEXT_TYPES = new Set(['span', 'label', 'output', 'anchor']);
+
+const ALL_CAPS: StyleCapabilities = {
+	editable: true,
+	width: true, height: true, marginX: true, marginY: true, padding: true,
+	typography: true, textAlign: true, lineHeight: true,
+	backgroundColor: true, backgroundImage: true,
+	border: true, borderRadius: true, opacity: true,
+	display: true, flexContainer: true, position: true, overflow: true,
+};
+
+const NONE_CAPS: StyleCapabilities = {
+	editable: false,
+	width: false, height: false, marginX: false, marginY: false, padding: false,
+	typography: false, textAlign: false, lineHeight: false,
+	backgroundColor: false, backgroundImage: false,
+	border: false, borderRadius: false, opacity: false,
+	display: false, flexContainer: false, position: false, overflow: false,
+};
+
+/**
+ * WebSquare 컴포넌트 종류(realType)·HTML 태그(tagname)·실제 computed display 기준으로
+ * CSS 스펙상 의미 있게 적용되는 스타일 속성 범위를 판별한다.
+ */
+export function styleCapabilities(node: { tag: string; attrs: Record<string, string> }, realType?: string, computedDisplay?: string): StyleCapabilities {
+	const local = (node.tag.includes(':') ? node.tag.slice(node.tag.indexOf(':') + 1) : node.tag).toLowerCase();
+	if (!realType && NON_VISUAL_TAGS.has(local)) {
+		return NONE_CAPS;
+	}
+	if (realType && ['dataCollection', 'dataList', 'dataMap', 'linkedDataList', 'submission', 'model'].includes(realType)) {
+		return NONE_CAPS;
+	}
+	// 그리드 셀(w2:column): td/th
+	if (local === 'column' && (!realType || realType === 'column')) {
+		if (!('width' in node.attrs || 'inputType' in node.attrs || 'value' in node.attrs || 'style' in node.attrs || 'colSpan' in node.attrs || 'blockSelect' in node.attrs)) {
+			// dataList columnInfo 안의 column 등 비시각 컬럼
+			if ('dataType' in node.attrs || 'name' in node.attrs) { return NONE_CAPS; }
+		}
+		return {
+			...ALL_CAPS,
+			marginX: false, marginY: false,
+			display: false, flexContainer: false, position: false, overflow: false, borderRadius: false,
+		};
+	}
+	// 그리드 행·구역(row·header·gBody·footer·subTotal)
+	if (local === 'row' || local === 'header' || local === 'gbody' || local === 'footer' || local === 'subtotal') {
+		return {
+			...NONE_CAPS,
+			editable: true,
+			height: local === 'row',
+			typography: true, textAlign: true, lineHeight: false,
+			backgroundColor: true, opacity: true,
+		};
+	}
+
+	const tagname = node.attrs.tagname?.toLowerCase();
+	const effectiveTag = tagname || (!realType ? local : '');
+
+	// 테이블 구조 태그(group tagname="table|tr|th|td|col|colgroup" 등)
+	if (effectiveTag === 'col' || effectiveTag === 'colgroup') {
+		return { ...NONE_CAPS, editable: true, width: true, backgroundColor: true };
+	}
+	if (effectiveTag === 'tr' || effectiveTag === 'thead' || effectiveTag === 'tbody' || effectiveTag === 'tfoot') {
+		return { ...NONE_CAPS, editable: true, height: effectiveTag === 'tr', typography: true, textAlign: true, backgroundColor: true, opacity: true };
+	}
+	if (effectiveTag === 'th' || effectiveTag === 'td') {
+		return { ...ALL_CAPS, marginX: false, marginY: false, display: false, flexContainer: false, position: false, overflow: false, borderRadius: false };
+	}
+	if (effectiveTag === 'table') {
+		return { ...ALL_CAPS, padding: false, flexContainer: false, overflow: false };
+	}
+
+	const isContainer = realType ? CONTAINER_TYPES.has(realType) : !INLINE_TEXT_TYPES.has(local);
+	const isInline = computedDisplay === 'inline' || (!computedDisplay && (realType ? INLINE_TEXT_TYPES.has(realType) : effectiveTag === 'span' || effectiveTag === 'a'));
+	const noTypo = !!realType && NO_TYPOGRAPHY_TYPES.has(realType);
+	const widgetNoTextLayout = !!realType && WIDGET_NO_TEXT_LAYOUT.has(realType);
+	const bgImage = realType ? BG_IMAGE_TYPES.has(realType) : isContainer;
+	const noPadding = realType === 'iframe' || realType === 'fusionchart';
+
+	return {
+		editable: true,
+		width: !isInline,
+		height: !isInline,
+		marginX: true,
+		marginY: !isInline,
+		padding: !noPadding,
+		typography: !noTypo,
+		textAlign: !noTypo && !widgetNoTextLayout && !isInline,
+		lineHeight: !noTypo && !widgetNoTextLayout,
+		backgroundColor: true,
+		backgroundImage: bgImage,
+		border: true,
+		borderRadius: realType !== 'iframe',
+		opacity: true,
+		display: true,
+		flexContainer: isContainer,
+		position: true,
+		overflow: !isInline && realType !== 'image',
+	};
+}
+
 const SIDES: readonly BoxSide[] = ['top', 'right', 'bottom', 'left'];
 
 /** 화면 XML의 <?xml-stylesheet ... href="..."?> 주소 목록 */
@@ -182,4 +316,25 @@ export function toHexColor(raw: string | undefined): string | undefined {
 		return `#${ch(rgb[1])}${ch(rgb[2])}${ch(rgb[3])}`;
 	}
 	return undefined;
+}
+
+/** background-image 등의 url(...)에서 경로만 꺼낸다(없거나 gradient 등은 undefined) */
+export function extractCssUrl(raw: string | undefined): string | undefined {
+	if (!raw) { return undefined; }
+	const value = raw.replace(/\s*!important\s*$/i, '').trim();
+	const m = /^url\(\s*(?:"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'|([^)"'\s]+))\s*\)$/i.exec(value);
+	if (!m) { return undefined; }
+	const inner = m[1] ?? m[2] ?? m[3] ?? '';
+	return inner.replace(/\\(["'])/g, '$1');
+}
+
+/** 이미지 경로나 background-image 입력값을 CSS 값으로 정리한다. 빈 값이면 undefined, none·gradient·url(...)은 유지 */
+export function formatCssUrl(raw: string | undefined): string | undefined {
+	const value = raw?.trim();
+	if (!value) { return undefined; }
+	if (/^(?:none|initial|inherit|unset|url\s*\(|(?:repeating-)?(?:linear|radial|conic)-gradient\s*\(|var\s*\()/i.test(value)) {
+		return value;
+	}
+	const needsQuote = /[\s()"'\\]/.test(value);
+	return needsQuote ? `url("${value.replace(/["\\]/g, '\\$&')}")` : `url(${value})`;
 }

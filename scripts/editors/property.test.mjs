@@ -232,5 +232,136 @@ export default async function ({ page, pickProperty }) {
 	await page.click('input[aria-label="font-family"]');
 	await page.keyboard.type('Pretendard'); await page.keyboard.press('Enter');
 	await page.waitForFunction(() => window.sent.some(m => m.type === 'setAttr' && m.name === 'style' && m.value === 'color:#ff0000;font-family:Pretendard;'));
-	console.log('Style: 비주얼 컨트롤·적용된 CSS 목록·파일 이동 passed');
+	// input 컴포넌트에는 배경 이미지 필드가 노출되지 않음
+	assert.equal(await page.$('input[aria-label="background-image"]'), null, 'input에는 배경 이미지 미노출');
+	// group 컨테이너에서는 배경 이미지 노출 + 폴더 드롭다운·검색 필터링·더블클릭 선택 확인
+	await page.evaluate(() => {
+		window.sent.length = 0;
+		const defs = [
+			...window.testDefs,
+			{ id: 'group', ns: 'urn:test', realType: 'group', parents: [], bases: [], properties: [], events: [] },
+			{ id: 'image', ns: 'urn:test', realType: 'image', parents: [], bases: [], properties: [{ name: 'src', category: '', order: 0, description: '' }], events: [] },
+		];
+		const text = '<html xmlns:w2="urn:test"><body><w2:group id="grp_box" style="color:#ff0000;"><w2:image id="img_logo" src="/cm/images/base/btn_save.png" style="width:80px;height:40px;"/></w2:group></body></html>';
+		const root = window.parseXml(text);
+		root.children[0].children[0].def = window.testDefs.length;
+		root.children[0].children[0].children[0].def = window.testDefs.length + 1;
+		window.send({ type: 'definitions', defs });
+		window.send({ type: 'document', version: 21, text, root, script: { text: '' } });
+	});
+	await page.waitForFunction(() => document.querySelector('.canvas-host')?.shadowRoot?.querySelector('#grp_box'));
+	await page.evaluate(() => document.querySelector('.canvas-host').shadowRoot.querySelector('#grp_box').click());
+	await page.waitForSelector('button[aria-label="배경 이미지 선택"]');
+	await page.evaluate(() => { window.sent.length = 0; });
+	await page.click('button[aria-label="배경 이미지 선택"]');
+	await page.waitForSelector('.image-picker');
+	await page.waitForFunction(() => window.sent.some(m => m.type === 'findImages'));
+	await page.evaluate(() => window.send({ type: 'images', items: [
+		{ path: '/cm/images/base/btn_save.png', uri: 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==' },
+		{ path: '/cm/images/base/bg_card.png', uri: 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==' },
+		{ path: '/cm/images/icon/btn_close.svg', uri: 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==' },
+	] }));
+	await page.waitForSelector('.image-tile');
+	// 폴더 드롭다운 + 검색어 조합 필터링 (선택된 폴더가 맨 위로 이동)
+	await page.select('.image-picker-folder', '/cm/images/base');
+	assert.equal(await page.$eval('.image-picker-folder option:first-of-type', o => o.value), '/cm/images/base', '선택된 폴더가 드롭다운 맨 위로 이동');
+	await page.click('.image-picker input[aria-label="이미지 검색"]');
+	await page.keyboard.type('btn_');
+	assert.deepEqual(await page.$$eval('.image-tile', ts => ts.map(t => t.title)), ['/cm/images/base/btn_save.png'], '폴더 + 검색어 필터링');
+	await page.click('.image-tile', { count: 2 });
+	await page.waitForFunction(() => window.sent.some(m => m.type === 'setAttr' && m.name === 'style' && m.value === 'color:#ff0000;background-image:url(/cm/images/base/btn_save.png);'));
+	assert.equal(await page.$('.image-picker'), null, '더블클릭 선택 후 피커 닫힘');
+	// 이미지 컴포넌트: Style 탭에서 글꼴·배경 이미지 미노출, Property src 피커(현재 이미지 맨 위 고정) & 캔버스 더블클릭 편집
+	await page.evaluate(() => document.querySelector('.canvas-host').shadowRoot.querySelector('#img_logo').click());
+	await page.waitForFunction(() => !document.querySelector('input[aria-label="font-family"]'));
+	assert.equal(await page.$('input[aria-label="background-image"]'), null, 'image에는 배경 이미지 미노출');
+	await page.evaluate(() => { window.sent.length = 0; window.tab('Property', '.right-panel-top').click(); });
+	await page.waitForSelector('.kv .image-pick-btn');
+	await page.click('.kv .image-pick-btn');
+	await page.waitForSelector('.image-picker');
+	await page.evaluate(() => window.send({ type: 'images', items: [
+		{ path: '/cm/images/icon/a_first.svg', uri: 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==' },
+		{ path: '/cm/images/base/btn_save.png', uri: 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==' },
+		{ path: '/cm/images/icon/btn_close.svg', uri: 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==' },
+	] }));
+	await page.waitForSelector('.image-tile');
+	assert.equal(await page.$eval('.image-tile:first-child', t => t.title), '/cm/images/base/btn_save.png', '현재 적용된 이미지가 그리드 맨 위에 표시');
+	// 비우기 버튼: 팝업을 닫지 않고 선택값만 비우며, 기존 값이 있었으므로 확인 버튼은 활성 유지
+	await page.click('.image-picker-clear');
+	assert.ok(await page.$('.image-picker'), '비우기 후 팝업 유지');
+	assert.equal(await page.$eval('[aria-label="적용 경로"]', el => el.textContent), '선택한 이미지가 없습니다', '비우기 후 적용 경로 초기화');
+	assert.equal(await page.$eval('.image-picker .btn-primary', b => b.disabled), false, '기존 값이 있었으면 비우기 후 확인으로 제거 가능');
+	await page.evaluate(() => [...document.querySelectorAll('.image-tile')].find(t => t.title === '/cm/images/icon/btn_close.svg').click());
+	assert.equal(await page.$eval('[aria-label="적용 경로"]', el => el.textContent), '/cm/images/icon/btn_close.svg', '하단 읽기 전용 적용 경로에 선택값 표시');
+	await page.click('.image-picker .btn-primary');
+	await page.waitForFunction(() => window.sent.some(m => m.type === 'setAttr' && m.name === 'src' && m.value === '/cm/images/icon/btn_close.svg'));
+	// 캔버스 이미지 더블클릭으로도 피커 열림 + contextPath가 설정된 환경에서는 접두사를 자동 판별·매칭·적용
+	await page.evaluate(() => {
+		window.sent.length = 0;
+		const defs = [
+			...window.testDefs,
+			{ id: 'group', ns: 'urn:test', realType: 'group', parents: [], bases: [], properties: [], events: [] },
+			{ id: 'image', ns: 'urn:test', realType: 'image', parents: [], bases: [], properties: [{ name: 'src', category: '', order: 0, description: '' }], events: [] },
+		];
+		const text = '<html xmlns:w2="urn:test"><body><w2:image id="img_logo" src="/myapp/cm/images/base/btn_save.png" style="width:80px;height:40px;"/></body></html>';
+		const root = window.parseXml(text);
+		root.children[0].children[0].def = window.testDefs.length + 1;
+		window.send({ type: 'definitions', defs });
+		window.send({ type: 'document', version: 22, text, root, script: { text: '' } });
+	});
+	await page.waitForFunction(() => document.querySelector('.canvas-host')?.shadowRoot?.querySelector('#img_logo'));
+	const imgPt = await page.evaluate(() => { const r = document.querySelector('.canvas-host').shadowRoot.querySelector('#img_logo').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
+	await page.mouse.click(imgPt.x, imgPt.y, { count: 2 });
+	await page.waitForSelector('.image-picker');
+	await page.evaluate(() => window.send({
+		type: 'images',
+		contextPaths: ['/myapp'],
+		items: [
+			{ path: '/cm/images/icon/a_first.svg', uri: 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==' },
+			{ path: '/cm/images/base/btn_save.png', uri: 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==' },
+			{ path: '/cm/images/icon/btn_close.svg', uri: 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==' },
+		],
+	}));
+	await page.waitForSelector('.image-picker-prefix');
+	assert.equal(await page.$eval('.image-tile:first-child', t => t.title), '/cm/images/base/btn_save.png', 'contextPath가 붙은 기존 이미지도 맨 위에 매칭');
+	assert.equal(await page.$eval('[aria-label="적용 경로"]', el => el.textContent), '/myapp/cm/images/base/btn_save.png', '기존 contextPath 접두사 유지');
+	await page.evaluate(() => [...document.querySelectorAll('.image-tile')].find(t => t.title === '/cm/images/icon/btn_close.svg').click());
+	assert.equal(await page.$eval('[aria-label="적용 경로"]', el => el.textContent), '/myapp/cm/images/icon/btn_close.svg', '새 선택 이미지에도 contextPath 접두사 자동 적용');
+	await page.click('.image-picker .btn-primary');
+	await page.waitForFunction(() => window.sent.some(m => m.type === 'setAttr' && m.name === 'src' && m.value === '/myapp/cm/images/icon/btn_close.svg'));
+	console.log('Style·Image: 컴포넌트별 지원 CSS 필터·폴더 피커·contextPath·이미지 src 편집 passed');
+	// 우측 상·하 패널 최대화/복원: 상대쪽은 탭 줄(34px)만 남기고 접히며, 탭 이동으로는 확대가 풀리지 않고 버튼·더블클릭으로만 전환·복원
+	const heights = () => page.evaluate(() => [
+		Math.round(document.querySelector('.right-panel-top').getBoundingClientRect().height),
+		Math.round(document.querySelector('.right-panel-bottom').getBoundingClientRect().height),
+	]);
+	const initialHeights = await heights();
+	// 하단(Outline·Data) 최대화 → 상단은 34px 헤더만 남음
+	await page.click('.right-panel-bottom .pane-maximize');
+	await page.waitForFunction(() => document.querySelector('.right-panel-top > .pane')?.classList.contains('collapsed'));
+	const botMax = await heights();
+	assert.ok(botMax[0] <= 36 && botMax[1] > initialHeights[1] + 100, `하단 최대화 높이: ${JSON.stringify(botMax)} (초기 ${JSON.stringify(initialHeights)})`);
+	// 상단 접힌 상태에서 Property 탭 클릭해도 하단 확대 유지(탭만 전환)
+	await page.evaluate(() => window.tab('Property', '.right-panel-top').click());
+	await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
+	assert.equal(await page.$eval('.right-panel-top > .pane', e => e.classList.contains('collapsed')), true, '접힌 상단 탭 클릭으로는 확대가 풀리지 않음');
+	assert.equal(await page.$eval('.right-panel-top [role="tab"][aria-selected="true"]', e => e.textContent), 'Property', '탭 선택은 반영됨');
+	// 상단 최대화로 바로 전환 → 하단 최대화 → 복원 버튼으로 원래 비율 복귀
+	await page.click('.right-panel-top .pane-maximize');
+	await page.waitForFunction(() => document.querySelector('.right-panel-bottom > .pane')?.classList.contains('collapsed'));
+	const topMax = await heights();
+	assert.ok(topMax[1] <= 36 && topMax[0] > initialHeights[0] + 100, `상단 최대화 높이: ${JSON.stringify(topMax)}`);
+	await page.click('.right-panel-bottom .pane-maximize');
+	await page.waitForFunction(() => document.querySelector('.right-panel-top > .pane')?.classList.contains('collapsed') && !document.querySelector('.right-panel-bottom > .pane')?.classList.contains('collapsed'));
+	await page.click('.right-panel-bottom .pane-maximize');
+	await page.waitForFunction(() => !document.querySelector('.right-panel-top > .pane')?.classList.contains('collapsed'));
+	const restored = await heights();
+	assert.ok(Math.abs(restored[0] - initialHeights[0]) <= 8, `복원 버튼으로 원래 비율 복귀: ${JSON.stringify(restored)} vs ${JSON.stringify(initialHeights)}`);
+	// 탭 줄 빈 공간 더블클릭으로 최대화·복원
+	const barBlank = await page.$eval('.right-panel-top .tab-bar', e => { const r = e.getBoundingClientRect(); return { x: r.right - 45, y: r.top + r.height / 2 }; });
+	await page.mouse.click(barBlank.x, barBlank.y, { count: 2 });
+	await page.waitForFunction(() => document.querySelector('.right-panel-bottom > .pane')?.classList.contains('collapsed'));
+	await page.mouse.click(barBlank.x, barBlank.y, { count: 2 });
+	await page.waitForFunction(() => !document.querySelector('.right-panel-bottom > .pane')?.classList.contains('collapsed'));
+	console.log('Right panel: 상·하 최대화·탭 이동 시 유지·전환·더블클릭 passed');
 }

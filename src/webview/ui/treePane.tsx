@@ -1,5 +1,6 @@
 // 오른쪽 아래 Outline·Data 트리 창: 트리, 펼치기·접기, 화면 점검 경고 이동, Outline 끌어 옮기기
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type RefObject } from 'react';
+import { clsx } from 'clsx';
 import { DndContext, PointerSensor, useSensor, useSensors, type DragMoveEvent, type DragStartEvent } from '@dnd-kit/core';
 import { isWs, pathTo, type XmlNode } from '../../core/xmlModel';
 import type { ComponentDef } from '../../core/protocol';
@@ -184,8 +185,9 @@ function TreeList({ rows, treeRef, selected, extraSet, onSelect, onRange, onCont
 	);
 }
 
-export function TreePane({ body, dataRoots, model, dataCollection, outline, data, onOutlineContext, onDataContext, onOpenEditor, onOpenDataEditor }: {
+export function TreePane({ body, dataRoots, model, dataCollection, outline, data, maximized = false, collapsed = false, onToggleMaximize, onOutlineContext, onDataContext, onOpenEditor, onOpenDataEditor }: {
 	body?: XmlNode; dataRoots: XmlNode[]; model?: XmlNode; dataCollection?: XmlNode; outline: Fold; data: Fold;
+	maximized?: boolean; collapsed?: boolean; onToggleMaximize?(): void;
 	onOutlineContext(e: MouseEvent<HTMLDivElement>, n: XmlNode): void; onDataContext(e: MouseEvent<HTMLDivElement>, n: XmlNode): void;
 	onOpenEditor(index: number): void; onOpenDataEditor(n: XmlNode): void;
 }) {
@@ -319,16 +321,18 @@ export function TreePane({ body, dataRoots, model, dataCollection, outline, data
 			{rows.length > 0 && <button className="icon tree-problems" title="다음 점검 경고로 이동" aria-label={`점검 경고 ${rows.length}개, 다음으로 이동`} onClick={() => nextProblem(fold, rows)}>
 				<span className="codicon codicon-warning" />{rows.length}
 			</button>}
-			<button className="icon codicon codicon-expand-all" title="모두 펼치기" onClick={() => fold.setAll(true)} />
-			<button className="icon codicon codicon-collapse-all" title="모두 접기" onClick={() => fold.setAll(false)} />
+			{!collapsed && <>
+				<button className="icon codicon codicon-expand-all" title="모두 펼치기" onClick={() => fold.setAll(true)} />
+				<button className="icon codicon codicon-collapse-all" title="모두 접기" onClick={() => fold.setAll(false)} />
+			</>}
 		</>
 	);
 
 	const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 4 } }));
 
 	return (
-		<div className="pane">
-			<Tabs order={tabOrder} onReorder={setTabOrder} active={activeTab} onActive={setActiveTab} items={{
+		<div className={clsx('pane', { collapsed })}>
+			<Tabs order={tabOrder} onReorder={setTabOrder} active={activeTab} onActive={setActiveTab} maximize={onToggleMaximize && { on: maximized, toggle: onToggleMaximize }} items={{
 				Outline: <>
 					<TreeSearch value={queries.outline} onChange={search('outline', outline, outlineTops)} onPick={pickFirst(outlineRows, outlineFilter)} />
 					<DndContext sensors={sensors} onDragStart={outlineDrag.start} onDragMove={outlineDrag.moveTo} onDragEnd={outlineDrag.end} onDragCancel={outlineDrag.cancel}>

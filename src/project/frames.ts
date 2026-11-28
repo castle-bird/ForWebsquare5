@@ -3,7 +3,8 @@ import * as path from 'node:path';
 import { defOf, kid, parseXml, type XmlNode } from '../core/xmlModel';
 import { annotate, type ComponentDef } from './components';
 import { decodeXml } from './encoding';
-import { ENGINE_PAGE, exists, fromWebPath, webPath } from './paths';
+import { ENGINE_PAGE } from '../core/webPath';
+import { exists, fromWebPath, webPath } from './paths';
 
 const MAX_DEPTH = 5;
 

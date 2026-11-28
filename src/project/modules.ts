@@ -1,7 +1,8 @@
 import { readFile } from 'node:fs/promises';
 import { DomUtils } from 'htmlparser2';
 import { readWebConfig } from './config';
-import { ENGINE_PAGE, fromWebPath } from './paths';
+import { ENGINE_PAGE } from '../core/webPath';
+import { fromWebPath } from './paths';
 
 interface ModuleFile { path: string; text: string }
 

@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import type { CodeTarget, LinkState, PanelFont, TabPosition, ToExtension, ToWebview, XmlElementSpec } from '../core/protocol';
+import type { CodeTarget, ImageAsset, LinkState, PanelFont, TabPosition, ToExtension, ToWebview, XmlElementSpec } from '../core/protocol';
 import { DEFAULT_LINK_EXTS, DEFAULT_LINK_TABS, type LinkTab } from '../core/links';
 import type { CodeThemeState } from '../core/codeTheme';
 import type { SiblingLink } from '../core/linkSuggest';
@@ -81,6 +81,9 @@ interface EditorState {
 	linkSiblings: Record<string, SiblingLink[]>;
 	/** 탭마다 마지막으로 연결하지 못한 이유(입력을 바꾸면 지움) */
 	linkProblems: Record<string, string | undefined>;
+	/** 웹 루트 안의 이미지 파일 목록과 프로젝트 컨텍스트 경로(이미지 피커) */
+	images?: ImageAsset[];
+	imageContextPaths: string[];
 	/** 잠깐 뜨는 알림(key: 같은 글도 다시 띄움) */
 	toast?: { message: string; key: number };
 	/** 정의로 이동 등으로 온 reveal: 처음 보는 탭은 편집기가 나중에 생기므로 잠깐 보관했다가 생길 때 적용 */
@@ -157,7 +160,7 @@ function hydrateDocument(raw: Doc, defs: ComponentDef[] | undefined): Doc {
 			if (defs?.length || raw.udcs?.length) {
 				annotate(root, defs ?? [], new Set(raw.udcs));
 			}
-			if (raw.frames || raw.urls) {
+			if (raw.frames || raw.urls || raw.styleUrls) {
 				const attach = (n: XmlNode) => {
 					const f = raw.frames?.[n.index];
 					if (f) {
@@ -166,6 +169,8 @@ function hydrateDocument(raw: Doc, defs: ComponentDef[] | undefined): Doc {
 					}
 					const url = raw.urls?.[n.index];
 					if (url) { n.url = url; }
+					const renderStyle = raw.styleUrls?.[n.index];
+					if (renderStyle) { n.renderStyle = renderStyle; }
 					n.children.forEach(attach);
 				};
 				attach(root);
@@ -206,6 +211,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
 	linkProblems: {},
 	linkExts: DEFAULT_LINK_EXTS,
 	xmlSchemas: {},
+	imageContextPaths: [],
 
 	handleMessage: (incoming) => {
 		if (incoming.type === 'document') {
@@ -258,6 +264,8 @@ export const useEditorStore = create<EditorState>((set, get) => ({
 			set({ linkProblems: { ...get().linkProblems, [incoming.kind]: incoming.message } });
 		} else if (incoming.type === 'files') {
 			set({ linkFiles: { ...get().linkFiles, [incoming.kind]: incoming.files }, linkScreen: incoming.screen ?? '', linkSiblings: { ...get().linkSiblings, [incoming.kind]: incoming.siblings ?? [] } });
+		} else if (incoming.type === 'images') {
+			set({ images: incoming.items, imageContextPaths: incoming.contextPaths ?? [] });
 		} else if (incoming.type === 'gitBase') {
 			set({ gitBases: { ...get().gitBases, [incoming.target]: incoming.text } });
 		} else if (incoming.type === 'diagnostics') {

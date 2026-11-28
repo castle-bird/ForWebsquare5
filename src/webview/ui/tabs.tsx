@@ -27,7 +27,7 @@ function place(pill: HTMLElement, button: HTMLElement | null | undefined, snap: 
 	}
 }
 
-export function Tabs({ items, actions, start, end, beforePinned, pinned = [], pinnedIcons = {}, position = 'top', keepMounted = [], active: activeProp, onActive, order, onReorder, hints, onTabMenu, onAdd, keys = {} }: {
+export function Tabs({ items, actions, start, end, beforePinned, pinned = [], pinnedIcons = {}, position = 'top', keepMounted = [], active: activeProp, onActive, order, onReorder, hints, onTabMenu, onAdd, maximize, keys = {} }: {
 	items: Record<string, ReactNode>; actions?: Record<string, ReactNode>;
 	/** 탭 줄 맨 앞(탭 앞)에 둘 것 */
 	start?: ReactNode; end?: ReactNode;
@@ -42,6 +42,8 @@ export function Tabs({ items, actions, start, end, beforePinned, pinned = [], pi
 	hints?: Record<string, TabHint>; onTabMenu?(name: string, e: MouseEvent): void;
 	/** 있으면 탭 끝에 + 버튼 */
 	onAdd?(): void;
+	/** 있으면 탭 줄 끝에 최대화/복원 버튼, 탭 줄 빈 곳 더블클릭도 같은 동작 */
+	maximize?: { on: boolean; toggle(): void };
 	/** 이름이 바뀌어도 내용(편집기)을 그대로 두는 탭별 고정 키. 없으면 이름 */
 	keys?: Record<string, string>;
 }) {
@@ -110,7 +112,10 @@ export function Tabs({ items, actions, start, end, beforePinned, pinned = [], pi
 		}
 	};
 	const bar = (
-		<nav ref={barRef} className="tab-bar" role="tablist" onPointerOver={e => e.target !== e.currentTarget && hover((e.target as HTMLElement).closest<HTMLElement>('[role="tab"]:not(.tab-pinned)'))} onPointerLeave={() => hover(null)}>
+		<nav ref={barRef} className="tab-bar" role="tablist"
+			onPointerOver={e => e.target !== e.currentTarget && hover((e.target as HTMLElement).closest<HTMLElement>('[role="tab"]:not(.tab-pinned)'))}
+			onPointerLeave={() => hover(null)}
+			onDoubleClick={maximize && (e => { if (!(e.target as HTMLElement).closest('button')) { maximize.toggle(); } })}>
 			{start}
 			<span ref={hoverPill} className="tab-pill hover" aria-hidden />
 			<span ref={currentPill} className="tab-pill current" aria-hidden />
@@ -124,6 +129,8 @@ export function Tabs({ items, actions, start, end, beforePinned, pinned = [], pi
 			{beforePinned}
 			{all.slice(names.length).map(n => <button key={n} role="tab" aria-selected={n === active} aria-label={n} title={n} className={clsx('tab-pinned', { active: n === active, 'tab-pinned-icon': !!pinnedIcons[n] })} onClick={() => setActive(n)}>{pinnedIcons[n] && <span className={`codicon codicon-${pinnedIcons[n]}`} aria-hidden="true" />}<span className={pinnedIcons[n] ? 'tab-icon-label' : undefined}>{n}</span></button>)}
 			{end}
+			{maximize && <button type="button" className={clsx('icon pane-maximize codicon', maximize.on ? 'codicon-screen-normal' : 'codicon-screen-full')}
+				title={maximize.on ? '원래 크기로 복원' : '최대화'} aria-label={maximize.on ? '원래 크기로 복원' : '최대화'} aria-pressed={maximize.on} onClick={maximize.toggle} />}
 		</nav>
 	);
 	return (

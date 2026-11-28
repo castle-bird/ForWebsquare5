@@ -15,6 +15,8 @@ export interface XmlNode {
 	frame?: XmlNode;
 	frameError?: string;
 	url?: string;
+	/** Design 캔버스용으로 url(...)을 웹뷰 주소로 치환한 인라인 style */
+	renderStyle?: string;
 }
 
 export function parseXml(text: string): XmlNode | undefined {

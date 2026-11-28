@@ -101,7 +101,46 @@ function App() {
 	const [activeTab, setActiveTab] = useState('Design');
 	const [paletteOpen, setPaletteOpen] = useState(false);
 	const rightPanel = usePanelRef();
+	const rightTopPanel = usePanelRef();
+	const rightBottomPanel = usePanelRef();
 	const [rightOpen, setRightOpen] = useState(true);
+	/** 우측 상·하 패널 최대화 상태: split(분할) · top(상단 최대화, 하단 헤더만) · bottom(하단 최대화, 상단 헤더만) */
+	const [rightSplit, setRightSplit] = useState<'split' | 'top' | 'bottom'>('split');
+	const savedTopPct = useRef(55);
+	const syncRightSplit = () => {
+		const top = rightTopPanel.current, bottom = rightBottomPanel.current;
+		if (!top || !bottom) { return; }
+		const topCollapsed = top.isCollapsed(), bottomCollapsed = bottom.isCollapsed();
+		if (topCollapsed && !bottomCollapsed) {
+			setRightSplit('bottom');
+		} else if (bottomCollapsed && !topCollapsed) {
+			setRightSplit('top');
+		} else {
+			setRightSplit('split');
+			const pct = top.getSize().asPercentage;
+			if (pct > 10 && pct < 90) { savedTopPct.current = pct; }
+		}
+	};
+	const restoreRightSplit = () => {
+		rightTopPanel.current?.expand();
+		rightBottomPanel.current?.expand();
+		rightTopPanel.current?.resize(`${savedTopPct.current}%`);
+		setRightSplit('split');
+	};
+	const toggleRightMax = (which: 'top' | 'bottom') => {
+		if (rightSplit === which) {
+			restoreRightSplit();
+			return;
+		}
+		if (which === 'top') {
+			rightTopPanel.current?.expand();
+			rightBottomPanel.current?.collapse();
+		} else {
+			rightBottomPanel.current?.expand();
+			rightTopPanel.current?.collapse();
+		}
+		setRightSplit(which);
+	};
 	// ERD(그림이 넓어야 함)에 들어가면 우측 패널을 접고, 나오면 들어가기 전 상태로
 	const reopenRight = useRef(false);
 	const showTab = (name: string) => {
@@ -204,7 +243,7 @@ function App() {
 	// eslint-disable-next-line react-hooks/exhaustive-deps -- outline·data 객체는 매 렌더 새로 만들어짐
 	useEffect(() => { if (remap) { outline.remap(remap.to); data.remap(remap.to); } }, [remap]);
 	const openEventHandler = useEventHandler({ doc, defs: defs?.defs, events, scriptRef, editAttr, showScript: () => setActiveTab('Script') });
-	const { openSubmissionEditor, openDataPopup, openDataEditor, openGridCells, openEditor, editors } = useEditorPopups(openEventHandler, () => {
+	const { openSubmissionEditor, openDataPopup, openDataEditor, openGridCells, openImagePicker, openEditor, editors } = useEditorPopups(openEventHandler, () => {
 		const submissionRoot = dataRoots.find(n => n.index === -1);
 		if (submissionRoot) { data.reveal([submissionRoot]); }
 	});
@@ -353,12 +392,15 @@ function App() {
 			<Panel id="right-panel" className="right-panel" panelRef={rightPanel} defaultSize={320} minSize={220} collapsible collapsedSize={0} onResize={size => setRightOpen(size.asPercentage > 0)}>
 				<div className="right-panel-content" data-panel-font={panelFont} inert={!rightOpen}>
 				<Group orientation="vertical">
-					<Panel className="right-panel-top" defaultSize="55%" minSize={120}>
-						<PropertyPane node={node} def={node && defOf(node, defs?.defs)} choices={cellIds || classNames.length ? { ...cellIds && { id: cellIds }, ...classNames.length && { class: classNames } } : undefined} warning={defs?.error} designVisible={shownTab === 'Design'} onEdit={editSelected} onScript={eventName => node && openEventHandler(node, eventName)} />
+					<Panel className="right-panel-top" panelRef={rightTopPanel} defaultSize="55%" minSize={120} collapsible collapsedSize={34} onResize={syncRightSplit}>
+						<PropertyPane node={node} def={node && defOf(node, defs?.defs)} choices={cellIds || classNames.length ? { ...cellIds && { id: cellIds }, ...classNames.length && { class: classNames } } : undefined} warning={defs?.error} designVisible={shownTab === 'Design'}
+							maximized={rightSplit === 'top'} collapsed={rightSplit === 'bottom'} onToggleMaximize={() => toggleRightMax('top')} onPickImage={openImagePicker}
+							onEdit={editSelected} onScript={eventName => node && openEventHandler(node, eventName)} />
 					</Panel>
 					<Separator className="resizer right-panel-split" />
-					<Panel className="right-panel-bottom" defaultSize="45%" minSize={120}>
+					<Panel className="right-panel-bottom" panelRef={rightBottomPanel} defaultSize="45%" minSize={120} collapsible collapsedSize={34} onResize={syncRightSplit}>
 						<TreePane body={body} dataRoots={dataRoots} model={model} dataCollection={dataCollection} outline={outline} data={data}
+							maximized={rightSplit === 'bottom'} collapsed={rightSplit === 'top'} onToggleMaximize={() => toggleRightMax('bottom')}
 							onOutlineContext={outlineContext} onDataContext={dataContext} onOpenEditor={openEditor} onOpenDataEditor={openDataEditor} />
 					</Panel>
 				</Group>

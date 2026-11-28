@@ -109,7 +109,7 @@ function sameAttrs(a: Record<string, string>, b: Record<string, string>): boolea
 function sameSubtree(a: XmlNode, b: XmlNode): boolean {
 	if (a === b) { return true; }
 	if (a.index !== b.index || a.tag !== b.tag || a.ns !== b.ns || a.def !== b.def
-		|| a.udc !== b.udc || a.text !== b.text || a.url !== b.url || a.frameError !== b.frameError
+		|| a.udc !== b.udc || a.text !== b.text || a.url !== b.url || a.renderStyle !== b.renderStyle || a.frameError !== b.frameError
 		|| a.children.length !== b.children.length || !sameAttrs(a.attrs, b.attrs)) {
 		return false;
 	}
@@ -295,7 +295,7 @@ function grid(n: XmlNode, className: string) {
 			{colgroup}
 			<tbody>{kids(footer, 'row').map(r => extraRow(r, 'gridFooterTDDefault', rowNum, rowStatus))}</tbody>
 		</table>}
-	</>), { style: { ...style(n.attrs.style), overflow: 'auto', ...footer && { display: 'flex', flexDirection: 'column', alignItems: 'flex-start' } } });
+	</>), { style: { ...nodeStyle(n), overflow: 'auto', ...footer && { display: 'flex', flexDirection: 'column', alignItems: 'flex-start' } } });
 }
 
 function extraRow(r: XmlNode, className: string, rowNum: boolean, rowStatus: boolean) {
@@ -324,7 +324,7 @@ function cell(tag: 'th' | 'td', col: XmlNode, className: string, resizeCol?: num
 		'data-wse': col.index,
 		'data-wse-resize': resizeCol,
 		className: clsx(className, tag === 'td' && type && type !== 'text' && `gridBodyDefault_${type}`, icon && 'wse-has-input-icon', col.attrs.class),
-		style: style(col.attrs.style),
+		style: nodeStyle(col),
 		colSpan: Number(col.attrs.colSpan) > 1 ? Number(col.attrs.colSpan) : undefined,
 		rowSpan: Number(col.attrs.rowSpan) > 1 ? Number(col.attrs.rowSpan) : undefined,
 	}, content);
@@ -338,7 +338,7 @@ function TabControl({ node, className, defs }: { node: XmlNode; className: strin
 	return el(node, 'div', className, <>
 		<ul className="w2tabcontrol_tabhost">
 			{tabs.map((t, i) => (
-				<li key={t.index} data-wse={t.index} style={style(t.attrs.style)} onClick={() => setActive(i)}
+				<li key={t.index} data-wse={t.index} style={nodeStyle(t)} onClick={() => setActive(i)}
 					className={clsx('w2tabcontrol_li', `w2tabcontrol_li_${i + 1}`, { 'w2tabcontrol_active w2tabcontrol_selected': i === active }, t.attrs.class)}>
 					<div className="w2tabcontrol_tab_center"><a>{t.attrs.label}</a></div>
 					<div className="w2tabcontrol_tab_left" />
@@ -349,7 +349,7 @@ function TabControl({ node, className, defs }: { node: XmlNode; className: strin
 		<div className="w2tabcontrol_container">
 			{content && (
 				<div className="w2tabcontrol_contents" style={{ display: 'block', visibility: 'visible' }}>
-					<div data-wse={content.index} style={style(content.attrs.style)} data-wse-frame={content.attrs.src ? '' : undefined}
+					<div data-wse={content.index} style={nodeStyle(content)} data-wse-frame={content.attrs.src ? '' : undefined}
 						className={clsx('w2group w2tabcontrol_contents_wrapper w2tabcontrol_contents_wrapper_selected', { 'wse-todo': !!content.frameError }, content.attrs.class)}
 						data-tag={content.frameError && `${content.tag} ${content.attrs.src} — ${content.frameError}`}>
 						{content.frame ? frameChildren(content.frame, defs) : children(content, defs)}
@@ -361,7 +361,7 @@ function TabControl({ node, className, defs }: { node: XmlNode; className: strin
 }
 
 function upload(node: XmlNode, className: string) {
-	const box = style(node.attrs.style), inputStyle = style(node.attrs.inputStyle);
+	const box = nodeStyle(node), inputStyle = style(node.attrs.inputStyle);
 	const height = typeof box?.height === 'string' && /^\d+(\.\d+)?px$/.test(box.height) ? parseFloat(box.height) : undefined;
 	return el(node, 'div', className, (
 		<form><fieldset>
@@ -437,13 +437,13 @@ function Accordion({ node, className, defs }: { node: XmlNode; className: string
 			{kids(node, 'panels').map((p, i) => {
 				const title = kid(p, 'panelTitle'), content = kid(p, 'panelContent');
 				return (
-					<div key={p.index} data-wse={p.index} style={style(p.attrs.style)} className={clsx('w2panels', p.attrs.class)}>
+					<div key={p.index} data-wse={p.index} style={nodeStyle(p)} className={clsx('w2panels', p.attrs.class)}>
 						<div className="w2panels_title" role="button" aria-expanded={open.has(i)} onClick={() => toggle(i)}>
 							<div className={clsx('w2panels_title_image', { 'w2panels_title_image_open': open.has(i) })} />
-							{title && <span data-wse={title.index} style={style(title.attrs.style)} className={clsx('w2panel_title_text', title.attrs.class)}>{title.attrs.label}</span>}
+							{title && <span data-wse={title.index} style={nodeStyle(title)} className={clsx('w2panel_title_text', title.attrs.class)}>{title.attrs.label}</span>}
 						</div>
 						{content && (
-							<div data-wse={content.index} style={style(content.attrs.style)}
+							<div data-wse={content.index} style={nodeStyle(content)}
 								className={clsx('w2group w2panels_content_closed', { 'w2panels_content_open': open.has(i) }, content.attrs.class)}>
 								{children(content, defs)}
 							</div>
@@ -455,8 +455,10 @@ function Accordion({ node, className, defs }: { node: XmlNode; className: string
 	));
 }
 
+const nodeStyle = (n: XmlNode) => style(n.renderStyle ?? n.attrs.style);
+
 function el(n: XmlNode, tag: string, className: string, content?: ReactNode, extra?: object) {
-	return createElement(tag, { key: n.index, 'data-wse': n.index, id: n.attrs.id || undefined, style: style(n.attrs.style), className, ...extra }, VOID.has(tag) ? undefined : content);
+	return createElement(tag, { key: n.index, 'data-wse': n.index, id: n.attrs.id || undefined, style: nodeStyle(n), className, ...extra }, VOID.has(tag) ? undefined : content);
 }
 
 /** 자식이 없으면 undefined: void 요소(`<col>` 등)에 빈 배열을 주면 React가 에러를 낸다 */

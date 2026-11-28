@@ -577,7 +577,7 @@ export default async function ({ page, modifiedKey, reset, checkIndentUnit, cont
 		await page.waitForFunction(([name, target]) => { const b = [...document.querySelectorAll('.tab-bar button[role="tab"]')].find(x => x.textContent === target); return b.closest('.tab-bar').querySelector('button[role="tab"]').textContent === name; }, { timeout: 3000 }, [name, target])
 			.catch(() => assert.fail(`${name} → ${target} 앞으로 안 옮겨짐`));
 	}
-	assert.deepEqual([await barNames('Property'), await barNames('Outline')], [['Event', 'Property'], ['Data', 'Outline']]);
+	assert.deepEqual([await barNames('Property'), await barNames('Outline')], [['Event', 'Property', 'Style'], ['Data', 'Outline']]);
 	const savedOrder = (await lastSent('setTabOrder')).order;
 	assert.ok(savedOrder.indexOf('Event') < savedOrder.indexOf('Property') && savedOrder.indexOf('Data') < savedOrder.indexOf('Outline') && savedOrder.includes('Design'), `다른 탭 줄 순서도 그대로 저장: ${savedOrder}`);
 	await page.evaluate(() => window.send({ type: 'tabOrder', order: ['Design', 'Script', 'Source', 'Controller', 'Service', 'ServiceImpl', 'Mapper', 'Mybatis'] }));

@@ -8,6 +8,7 @@ import { Tabs } from './tabs';
 import { EmptyState } from './emptyState';
 import { useFloating } from './floating';
 import { StylePane } from './stylePane';
+import { srcPickRequest, type ImagePickerRequest } from './imagePicker';
 import { useEditorStore } from '../store';
 import { capturePointer } from './pointerCapture';
 
@@ -87,8 +88,9 @@ function SearchBar({ search, onChange }: { search: Search; onChange(s: Search): 
 	);
 }
 
-export function PropertyPane({ node, def, choices, warning, designVisible = true, onEdit, onScript }: {
-	node?: XmlNode; def?: ComponentDef; choices?: Record<string, string[]>; warning?: string; designVisible?: boolean; onEdit: Edit; onScript?(eventName: string): void;
+export function PropertyPane({ node, def, choices, warning, designVisible = true, maximized = false, collapsed = false, onToggleMaximize, onPickImage, onEdit, onScript }: {
+	node?: XmlNode; def?: ComponentDef; choices?: Record<string, string[]>; warning?: string; designVisible?: boolean;
+	maximized?: boolean; collapsed?: boolean; onToggleMaximize?(): void; onPickImage?(req: ImagePickerRequest): void; onEdit: Edit; onScript?(eventName: string): void;
 }) {
 	const tabOrder = useEditorStore(s => s.tabOrder);
 	const setTabOrder = useEditorStore(s => s.setTabOrder);
@@ -151,7 +153,7 @@ export function PropertyPane({ node, def, choices, warning, designVisible = true
 	}, [help, popup]);
 
 	return (
-		<div className="pane"
+		<div className={clsx('pane', { collapsed })}
 			onMouseLeave={() => {
 				if (help) {
 					setFading(true);
@@ -162,11 +164,12 @@ export function PropertyPane({ node, def, choices, warning, designVisible = true
 				window.clearTimeout(fadeTimer.current);
 				setFading(false);
 			}}>
-			{warning && <p className="warning" title={warning}>{warning}</p>}
-			<Tabs order={tabOrder} onReorder={setTabOrder} active={activeTab} onActive={setActiveTab} items={{
-				Property: propGroups ? <PropertyTable nodeIndex={node?.index} groups={propGroups} search={search} onSearch={setSearch} keyWidth={keyWidth} onKeyWidth={setKeyWidth} onKeyClick={showHelp} onEdit={onEdit} highlight={highlight} /> : noSelection,
+			{warning && !collapsed && <p className="warning" title={warning}>{warning}</p>}
+			<Tabs order={tabOrder} onReorder={setTabOrder} active={activeTab} onActive={setActiveTab} maximize={onToggleMaximize && { on: maximized, toggle: onToggleMaximize }} items={{
+				Property: propGroups ? <PropertyTable nodeIndex={node?.index} groups={propGroups} search={search} onSearch={setSearch} keyWidth={keyWidth} onKeyWidth={setKeyWidth} onKeyClick={showHelp} onEdit={onEdit} highlight={highlight}
+					onPickSrc={node && def?.realType === 'image' && onPickImage ? () => onPickImage(srcPickRequest(node, v => onEdit('src', v))) : undefined} /> : noSelection,
 				Event: evGroups ? <PropertyTable nodeIndex={node?.index} groups={evGroups} search={search} onSearch={setSearch} keyWidth={keyWidth} onKeyWidth={setKeyWidth} onKeyClick={showHelp} onEdit={onEdit} isEvent onScript={onScript} highlight={highlight} /> : noSelection,
-				Style: node ? <StylePane node={node} designVisible={designVisible} onEdit={onEdit} /> : noSelection,
+				Style: node ? <StylePane node={node} def={def} designVisible={designVisible && !collapsed} onPickImage={onPickImage} onEdit={onEdit} /> : noSelection,
 			}} />
 			{help && (
 				<div ref={popup} className={clsx('help', { fading, wide: help.blocks.some(b => b.kind === 'code') })} style={popupStyle}>
@@ -179,10 +182,10 @@ export function PropertyPane({ node, def, choices, warning, designVisible = true
 	);
 }
 
-function PropertyTable({ nodeIndex, groups: all, search, onSearch, keyWidth, onKeyWidth, onKeyClick, onEdit, isEvent, onScript, highlight }: {
+function PropertyTable({ nodeIndex, groups: all, search, onSearch, keyWidth, onKeyWidth, onKeyClick, onEdit, isEvent, onScript, onPickSrc, highlight }: {
 	/** 지금 고른 노드 번호: 바뀌면 칸을 새로 만들어 열어 둔 편집을 닫는다 */
 	nodeIndex?: number; groups: RowGroup[]; search: Search; onSearch(s: Search): void; keyWidth?: number; onKeyWidth(w: number): void; onKeyClick(e: ReactMouseEvent<HTMLElement>, row: Row): void; onEdit: Edit;
-	isEvent?: boolean; onScript?(eventName: string): void; highlight?: { attr: string; key: number };
+	isEvent?: boolean; onScript?(eventName: string): void; onPickSrc?(): void; highlight?: { attr: string; key: number };
 }) {
 	const match = useMemo(() => matcher(search.text), [search.text]);
 	const groups = match ? all.map(g => ({ ...g, rows: g.rows.filter(r => match(r[search.field])) })).filter(g => g.rows.length) : all;
@@ -227,7 +230,12 @@ function PropertyTable({ nodeIndex, groups: all, search, onSearch, keyWidth, onK
 											<Editable value={r.value} onCommit={v => onEdit(r.attr, v)} multiline={false} />
 											<button type="button" className="icon script-btn codicon codicon-code" title="Script: 없으면 만들고, 있으면 그 코드로 이동" onClick={() => onScript?.(r.name)} />
 										</div>
-										: <Editable value={r.value} onCommit={v => onEdit(r.attr, v)} multiline={false} suggestions={r.suggestions} words={r.words} />}
+										: onPickSrc && r.attr === 'src'
+											? <div className="value-cell">
+												<Editable value={r.value} onCommit={v => onEdit(r.attr, v)} multiline={false} suggestions={r.suggestions} words={r.words} />
+												<button type="button" className="icon script-btn image-pick-btn codicon codicon-file-media" title="이미지 선택…" aria-label="이미지 선택" onClick={onPickSrc} />
+											</div>
+											: <Editable value={r.value} onCommit={v => onEdit(r.attr, v)} multiline={false} suggestions={r.suggestions} words={r.words} />}
 								</td>
 							</tr>
 						))}

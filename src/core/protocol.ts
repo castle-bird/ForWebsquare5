@@ -17,8 +17,10 @@ export type PanelFont = 'ui' | 'editor';
 
 interface FrameAttachment { frame?: XmlNode; frameError?: string }
 
+export interface ImageAsset { path: string; uri: string }
+
 export type ToWebview =
-	| { type: 'document'; version: number; text: string; script: ScriptInfo; root?: XmlNode; udcs?: string[]; frames?: Record<number, FrameAttachment>; urls?: Record<number, string>; error?: string }
+	| { type: 'document'; version: number; text: string; script: ScriptInfo; root?: XmlNode; udcs?: string[]; frames?: Record<number, FrameAttachment>; urls?: Record<number, string>; styleUrls?: Record<number, string>; error?: string }
 	| { type: 'popupAck'; popup: string; ok: boolean; error?: string }
 	| { type: 'codeAck'; target: CodeTarget; ok: boolean; version: number }
 	| { type: 'formatKey' }
@@ -52,6 +54,7 @@ export type ToWebview =
 	| { type: 'hoverResult'; id: number; text?: string } // 연결 탭 마우스 올림 설명(언어 확장의 마크다운, 없으면 text 없음)
 	| { type: 'reveal'; target: CodeTarget; line: number; ch: number; endLine?: number; endCh?: number } // 그 편집기 탭을 보이고 그 범위를 선택·스크롤(정의로 이동, 끝이 없으면 그 자리 단어)
 	| { type: 'files'; kind: string; files: string[]; screen?: string; siblings?: SiblingLink[] } // 연결할 수 있는 파일(작업 폴더 기준 경로)
+	| { type: 'images'; items: ImageAsset[]; contextPaths?: string[] } // 웹 루트 안의 이미지 파일 목록과 프로젝트 컨텍스트 경로(이미지 피커)
 	| { type: 'linkProblem'; kind: string; message: string } // 연결하지 못한 이유(알림을 꺼 둬도 경로 입력 화면에 보인다)
 	| { type: 'toast'; message: string } // 편집기 오른쪽 아래 잠깐 뜨는 알림(VS Code 알림을 꺼 둬도 보임)
 	// ERD 사용 테이블. folder 없음 = 저장 폴더를 아직 안 고름. external: 바깥(AI·사람·공유)에서 JSON을 고쳐 다시 읽음(되돌리기 기록은 이어 감)
@@ -194,6 +197,7 @@ export type ToExtension =
 	| { type: 'saveLink'; kind: string }
 	| { type: 'addTab' }
 	| { type: 'findFiles'; kind: string } // 연결 탭 경로 입력의 파일 검색 목록
+	| { type: 'findImages' } // 웹 루트 안의 이미지 파일 목록 요청
 	| { type: 'complete'; target: CodeTarget; id: number; version: number; line: number; ch: number; trigger?: string }
 	| { type: 'hover'; target: CodeTarget; id: number; version: number; line: number; ch: number }
 	| { type: 'signature'; target: CodeTarget; id: number; version: number; line: number; ch: number; trigger?: string } // 파라미터 힌트(괄호·쉼표 입력 등)

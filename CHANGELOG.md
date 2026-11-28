@@ -1,5 +1,14 @@
 # 변경 내역
 
+## 1.22.0 (2026-11-29)
+
+- 우측 패널에 `Style` 탭을 추가했습니다. 선택한 컴포넌트 종류와 배치에 실제로 적용되는 CSS 속성만 골라 인라인 Style 원문, 여백·크기(숫자 입력 시 자동 `px`, ↑↓ 방향키 증감), 글꼴(색상 피커·크기·굵기·정렬), 배경·테두리(배경색·배경 이미지·크기·반복·위치·모서리·투명도), 배치(`display`·`flex`·`position`·`overflow`)를 편집하고, 선택 요소에 적용된 로컬 CSS 규칙(덮인 선언 취소선)을 보며 파일 링크로 해당 `.css` 줄로 이동합니다
+- 화면이 참조하는 프로젝트 CSS·`websquare/config.xml`·화면 XML의 `<?xml-stylesheet?>`가 바뀌면 캔버스·브라우저 미리보기·`class` 자동완성·Style 탭 CSS 목록이 바로 갱신됩니다
+- 이미지 선택 팝업을 추가했습니다. `image` 컴포넌트를 더블클릭하거나 Property `src`·Style `배경 이미지` 옆 아이콘을 누르면 웹 루트 안의 이미지를 폴더·파일명 검색·썸네일로 골라 경로를 채웁니다. 인라인 `style`의 `background-image: url(...)`도 Design 캔버스와 브라우저 미리보기에 이미지로 표시됩니다
+- WAS 컨텍스트 경로를 자동으로 찾습니다. `for-websquare5.contextPath`를 비워 두면 화면을 열 때 Eclipse Tomcat 서버에 등록한 모듈 경로, WTP Context Root, Spring Boot `server.servlet.context-path`에서 찾아 CSS·이미지·인라인 `url()`·프레임 화면·공통 JS 주소에 적용하고, Submission action의 Controller 찾기와 이미지 선택의 경로 접두사에도 씁니다. ROOT로 배포하면 `/`를 지정해 자동 감지를 끌 수 있습니다
+- 우측 상단(`Property`·`Event`·`Style`)과 하단(`Outline`·`Data`) 탭 줄 끝의 최대화/복원 버튼(또는 탭 줄 빈 곳 더블클릭)으로 한쪽을 크게 볼 수 있습니다
+- 긴 선택 목록은 12줄까지만 펼치고 스크롤하며, Property·Event·Style 값 입력칸을 누를 때 테두리 바깥에 생기던 그림자를 없앴습니다
+
 ## 1.21.3 (2026-11-28)
 
 - EUC-KR(MS949) 화면 인코딩 대응에서 남은 엣지 케이스를 보완했습니다. 디스크 변경 감시(`wpack`)가 EUC-KR 화면을 UTF-8로 다시 읽어 저장 직후 변환 산출물을 깨뜨리던 문제를 고쳤고, 2바이트 UTF-8과 겹치는 EUC-KR 한글(`체크` 등)을 UTF-8로 오판하지 않도록 판별 기준을 다듬었습니다

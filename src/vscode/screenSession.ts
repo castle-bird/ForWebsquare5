@@ -7,7 +7,8 @@ import { errorMessage } from '../core/errors';
 import { stylesheetHrefs } from '../core/style';
 import type { NodeEdit } from '../core/nodeEdit';
 import type { CodeTarget, SettingsMenuItem, ToExtension, ToWebview } from '../core/protocol';
-import { ENGINE_PAGE, GENERATED_DIRS, fromWebPath, serial } from '../project/paths';
+import { ENGINE_PAGE, splitContext } from '../core/webPath';
+import { GENERATED_DIRS, contextPathsOf, fromWebPath, serial } from '../project/paths';
 import { resolveSrc } from '../project/frames';
 import { loadApiDocs } from '../project/apiDocs';
 import { udcNames } from '../project/modules';
@@ -29,7 +30,7 @@ import { blameFeed, blameText, onGitChange, stagedText } from './gitBase';
 import { lineOfOffset, sliceBlame } from '../core/blame';
 import { insertFromPalette, paletteFavorites, savePaletteFavorite, reorderPaletteFavorites } from './palette';
 import { openAction } from './actionMapping';
-import { documentMessage, loadDefinitions, loadStyles, loadModules } from './resources';
+import { documentMessage, loadDefinitions, loadImages, loadStyles, loadModules } from './resources';
 
 export const VIEW_TYPE = 'for-websquare5.designer';
 
@@ -444,13 +445,18 @@ export class ScreenSession {
 		openCss: msg => {
 			void this.styles.then(s => openCss(s.rules ?? [], msg.rules)).catch(e => vscode.window.showErrorMessage(`CSS 이동 실패: ${errorMessage(e)}`));
 		},
+		findImages: () => {
+			void loadImages(this.webRoot, this.panel.webview).catch((): ToWebview => ({ type: 'images', items: [] })).then(this.post);
+		},
 		openInBrowser: msg => {
 			void this.browserPreview.open(msg).catch(e => vscode.window.showErrorMessage(`브라우저로 열기 실패: ${errorMessage(e)}`));
 		},
 		updateBrowserPreview: msg => this.browserPreview.update(msg),
 		openFrame: msg => void openFrame(this.document, msg.index, this.webRoot),
 		openAction: msg => {
-			void openAction(this.document, msg.action, (uri, range) => this.links.reveal(uri, range), this.toast)
+			// 컨텍스트 경로가 붙은 주소(/myapp/user/list.do)는 떼고 Controller 매핑과 맞춘다
+			const action = splitContext(msg.action.trim(), contextPathsOf(this.webRoot)).path;
+			void openAction(this.document, action, (uri, range) => this.links.reveal(uri, range), this.toast)
 				.catch(e => vscode.window.showErrorMessage(`Controller 열기 실패: ${errorMessage(e)}`));
 		},
 		// Script 정의로 이동(공통 JS): config.xml에서 읽은 공통 JS 목록에 있는 경로만 연다

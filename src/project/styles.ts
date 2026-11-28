@@ -1,5 +1,6 @@
 import type { CssRuleSource } from '../core/protocol';
 import { stylesheetHrefs } from '../core/style';
+import { ENGINE_PAGE } from '../core/webPath';
 import { readdir, stat } from 'node:fs/promises';
 import * as path from 'node:path';
 import { DomUtils } from 'htmlparser2';
@@ -8,7 +9,7 @@ import safeParse from 'postcss-safe-parser';
 import selectorParser from 'postcss-selector-parser';
 import valueParser from 'postcss-value-parser';
 import { readWebConfig } from './config';
-import { ENGINE_PAGE, fromWebPath, numeric, webPath } from './paths';
+import { fromWebPath, numeric, webPath } from './paths';
 
 async function stylesheetConfig(webRoot: string) {
 	const attrs = DomUtils.findOne(e => e.name === 'stylesheet', (await readWebConfig(webRoot)).children)?.attribs;
@@ -109,23 +110,37 @@ export function scopeCss(css: string, file: string, webRoot: string, toUri: (fsP
 
 	});
 	root.walkDecls(decl => {
-		const value = valueParser(decl.value);
-		value.walk(n => {
-			if (n.type !== 'function' || n.value.toLowerCase() !== 'url') { return; }
-			const parts = n.nodes.filter(child => child.type !== 'space' && child.type !== 'comment');
-			if (parts.length !== 1) { return; }
-			const url = parts[0];
-			if ((url.type !== 'word' && url.type !== 'string') || /^(data:|[a-z]+:\/\/|#)/i.test(url.value)) { return; }
-			// 웹 루트 밖·잘못된 경로는 그 url만 그대로 둔다(CSS 전체가 빠지지 않게)
-			try {
-				n.nodes = valueParser(JSON.stringify(toUri(fromWebPath(webRoot, url.value, base)))).nodes;
-			} catch {
-				return;
-			}
-		});
-		decl.value = valueParser.stringify(value.nodes);
+		decl.value = rewriteUrls(decl.value, url => toUri(fromWebPath(webRoot, url, base))) ?? decl.value;
 	});
 	return root.toString();
+}
+
+/** 인라인 style의 로컬 url(...)을 웹뷰 주소로(엔진 페이지 기준). 바뀐 url이 없으면 undefined */
+export function resolveStyleUrls(style: string, webRoot: string, toUri: (fsPath: string) => string): string | undefined {
+	return rewriteUrls(style, url => toUri(fromWebPath(webRoot, url, ENGINE_PAGE)));
+}
+
+/**
+ * CSS 값의 로컬 url(...)을 resolve 결과로 바꾼다(data:·외부 주소·#은 그대로). 바뀐 url이 없으면 undefined.
+ * resolve가 던지는 url(웹 루트 밖·잘못된 경로)은 그것만 그대로 둔다(CSS 전체가 빠지지 않게)
+ */
+function rewriteUrls(value: string, resolve: (url: string) => string): string | undefined {
+	if (!/url\s*\(/i.test(value)) { return undefined; }
+	const parsed = valueParser(value);
+	let changed = false;
+	parsed.walk(n => {
+		if (n.type !== 'function' || n.value.toLowerCase() !== 'url') { return; }
+		const parts = n.nodes.filter(child => child.type !== 'space' && child.type !== 'comment');
+		const url = parts.length === 1 ? parts[0] : undefined;
+		if (!url || (url.type !== 'word' && url.type !== 'string') || /^(data:|[a-z]+:\/\/|#)/i.test(url.value)) { return; }
+		try {
+			n.nodes = valueParser(JSON.stringify(resolve(url.value))).nodes;
+			changed = true;
+		} catch {
+			// 그 url만 그대로
+		}
+	});
+	return changed ? valueParser.stringify(parsed.nodes) : undefined;
 }
 
 function parse(css: string, file: string, errors?: string[]): Root {

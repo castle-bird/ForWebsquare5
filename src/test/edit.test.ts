@@ -11,7 +11,7 @@ import { loadDefaultStyles, parseComponents } from '../project/components';
 import { readWebConfig } from '../project/config';
 import { cached, serial } from '../project/paths';
 import { applyEdits, deleteNode, encodeScript, leadOf, scriptBody, setAttribute, setText, sourceChange } from '../core/edit';
-import { boxSides, normalizeLength, setBoxSide, setStyle, styleChanges, stylesheetHrefs, toHexColor } from '../core/style';
+import { boxSides, extractCssUrl, formatCssUrl, normalizeLength, setBoxSide, setStyle, styleCapabilities, styleChanges, stylesheetHrefs, toHexColor } from '../core/style';
 import { SCREEN } from './helpers';
 
 suite('edit', () => {
@@ -275,6 +275,32 @@ suite('edit', () => {
 		assert.strictEqual(toHexColor('var(--primary)'), undefined);
 
 		assert.deepStrictEqual(stylesheetHrefs('<?xml-stylesheet type="text/css" href="/a.css"?><?xml-stylesheet href="b.css"?>'), ['/a.css', 'b.css']);
+
+		assert.strictEqual(extractCssUrl('url("/cm/img/a.png")'), '/cm/img/a.png');
+		assert.strictEqual(extractCssUrl("url('/cm/img/b.svg') !important"), '/cm/img/b.svg');
+		assert.strictEqual(extractCssUrl('url(/cm/img/c.webp)'), '/cm/img/c.webp');
+		assert.strictEqual(extractCssUrl('linear-gradient(#fff, #000)'), undefined);
+		assert.strictEqual(formatCssUrl('/cm/img/a.png'), 'url(/cm/img/a.png)');
+		assert.strictEqual(formatCssUrl('/cm/img/a b.png'), 'url("/cm/img/a b.png")');
+		assert.strictEqual(formatCssUrl('url(/cm/img/a.png)'), 'url(/cm/img/a.png)');
+		assert.strictEqual(formatCssUrl('linear-gradient(red, blue)'), 'linear-gradient(red, blue)');
+		assert.strictEqual(formatCssUrl('none'), 'none');
+		assert.strictEqual(formatCssUrl('   '), undefined);
+
+		const groupCaps = styleCapabilities({ tag: 'xf:group', attrs: {} }, 'group', 'block');
+		assert.deepStrictEqual([groupCaps.editable, groupCaps.backgroundImage, groupCaps.flexContainer, groupCaps.typography], [true, true, true, true]);
+		const inputCaps = styleCapabilities({ tag: 'xf:input', attrs: {} }, 'input', 'inline-block');
+		assert.deepStrictEqual([inputCaps.backgroundImage, inputCaps.flexContainer, inputCaps.typography, inputCaps.width], [false, false, true, true]);
+		const imgCaps = styleCapabilities({ tag: 'xf:image', attrs: {} }, 'image', 'inline-block');
+		assert.deepStrictEqual([imgCaps.typography, imgCaps.backgroundImage, imgCaps.overflow, imgCaps.borderRadius], [false, false, false, true]);
+		const spanCaps = styleCapabilities({ tag: 'w2:span', attrs: {} }, 'span', 'inline');
+		assert.deepStrictEqual([spanCaps.width, spanCaps.height, spanCaps.marginY, spanCaps.marginX, spanCaps.textAlign], [false, false, false, true, false]);
+		const trCaps = styleCapabilities({ tag: 'xf:group', attrs: { tagname: 'tr' } }, 'group');
+		assert.deepStrictEqual([trCaps.height, trCaps.width, trCaps.marginX, trCaps.padding, trCaps.backgroundImage], [true, false, false, false, false]);
+		const colCaps = styleCapabilities({ tag: 'xf:group', attrs: { tagname: 'col' } }, 'group');
+		assert.deepStrictEqual([colCaps.width, colCaps.height, colCaps.typography, colCaps.border], [true, false, false, false]);
+		const dataCaps = styleCapabilities({ tag: 'w2:dataList', attrs: {} });
+		assert.strictEqual(dataCaps.editable, false);
 	});
 
 	test('Source 원문은 바뀐 가운데 부분만 수정', () => {
