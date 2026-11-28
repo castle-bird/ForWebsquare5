@@ -7,6 +7,7 @@ import { EditBox } from './editBox';
 import { Tabs } from './tabs';
 import { EmptyState } from './emptyState';
 import { useFloating } from './floating';
+import { StylePane } from './stylePane';
 import { useEditorStore } from '../store';
 import { capturePointer } from './pointerCapture';
 
@@ -86,8 +87,8 @@ function SearchBar({ search, onChange }: { search: Search; onChange(s: Search): 
 	);
 }
 
-export function PropertyPane({ node, def, choices, warning, onEdit, onScript }: {
-	node?: XmlNode; def?: ComponentDef; choices?: Record<string, string[]>; warning?: string; onEdit: Edit; onScript?(eventName: string): void;
+export function PropertyPane({ node, def, choices, warning, designVisible = true, onEdit, onScript }: {
+	node?: XmlNode; def?: ComponentDef; choices?: Record<string, string[]>; warning?: string; designVisible?: boolean; onEdit: Edit; onScript?(eventName: string): void;
 }) {
 	const tabOrder = useEditorStore(s => s.tabOrder);
 	const setTabOrder = useEditorStore(s => s.setTabOrder);
@@ -100,7 +101,7 @@ export function PropertyPane({ node, def, choices, warning, onEdit, onScript }: 
 	const highlightKey = useRef(0);
 	useEffect(() => {
 		if (!problemReveal || problemReveal.index !== node?.index) { setHighlight(undefined); return; }
-		setActiveTab(problemReveal.attr.startsWith(EV) ? 'Event' : 'Property');
+		setActiveTab(problemReveal.attr.startsWith(EV) ? 'Event' : problemReveal.attr === 'style' ? 'Style' : 'Property');
 		setSearch({ field: 'name', text: '' });
 		setHighlight({ attr: problemReveal.attr, key: ++highlightKey.current });
 		const timer = window.setTimeout(() => setHighlight(undefined), 2400);
@@ -165,11 +166,8 @@ export function PropertyPane({ node, def, choices, warning, onEdit, onScript }: 
 			<Tabs order={tabOrder} onReorder={setTabOrder} active={activeTab} onActive={setActiveTab} items={{
 				Property: propGroups ? <PropertyTable nodeIndex={node?.index} groups={propGroups} search={search} onSearch={setSearch} keyWidth={keyWidth} onKeyWidth={setKeyWidth} onKeyClick={showHelp} onEdit={onEdit} highlight={highlight} /> : noSelection,
 				Event: evGroups ? <PropertyTable nodeIndex={node?.index} groups={evGroups} search={search} onSearch={setSearch} keyWidth={keyWidth} onKeyWidth={setKeyWidth} onKeyClick={showHelp} onEdit={onEdit} isEvent onScript={onScript} highlight={highlight} /> : noSelection,
+				Style: node ? <StylePane node={node} designVisible={designVisible} onEdit={onEdit} /> : noSelection,
 			}} />
-			<div className="style-area">
-				<span>Style</span>
-				<Editable className="style-value" disabled={!node} value={node?.attrs.style} onCommit={v => onEdit('style', v)} />
-			</div>
 			{help && (
 				<div ref={popup} className={clsx('help', { fading, wide: help.blocks.some(b => b.kind === 'code') })} style={popupStyle}>
 					<strong>{help.title}</strong>
@@ -259,8 +257,8 @@ function ColumnResizer({ onResize }: { onResize(width: number): void }) {
 		onPointerCancel={() => drag.current = undefined} />;
 }
 
-function Editable({ value, onCommit, className, disabled, multiline, suggestions, words }: {
-	value?: string; onCommit(v: string | undefined): void; className?: string; disabled?: boolean; multiline?: boolean; suggestions?: string[]; words?: boolean;
+function Editable({ value, onCommit, multiline, suggestions, words }: {
+	value?: string; onCommit(v: string | undefined): void; multiline?: boolean; suggestions?: string[]; words?: boolean;
 }) {
 	const [editing, setEditing] = useState(false);
 	const [initialHeight, setInitialHeight] = useState<number>();
@@ -274,9 +272,9 @@ function Editable({ value, onCommit, className, disabled, multiline, suggestions
 	};
 
 	if (editing) {
-		return <EditBox value={value ?? ''} className={className} multiline={multiline} initialHeight={initialHeight} suggestions={suggestions} words={words} onCommit={v => onCommit(v === '' ? undefined : v)} onClose={() => setEditing(false)} />;
+		return <EditBox value={value ?? ''} multiline={multiline} initialHeight={initialHeight} suggestions={suggestions} words={words} onCommit={v => onCommit(v === '' ? undefined : v)} onClose={() => setEditing(false)} />;
 	}
-	return <div ref={divRef} className={clsx('value', className, suggestions && 'has-list')} title={value}
-		onClick={() => !disabled && startEditing()}>{value}</div>;
+	return <div ref={divRef} className={clsx('value', suggestions && 'has-list')} title={value}
+		onClick={startEditing}>{value}</div>;
 }
 

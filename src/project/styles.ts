@@ -1,4 +1,5 @@
 import type { CssRuleSource } from '../core/protocol';
+import { stylesheetHrefs } from '../core/style';
 import { readdir, stat } from 'node:fs/promises';
 import * as path from 'node:path';
 import { DomUtils } from 'htmlparser2';
@@ -49,8 +50,8 @@ export async function stylesheetFiles(webRoot: string, screenFile: string, scree
 			}
 		}
 	}
-	for (const m of screenText.matchAll(/<\?xml-stylesheet\s[^?]*href="([^"]+)"/g)) {
-		hrefs.push(m[1]);
+	for (const href of stylesheetHrefs(screenText)) {
+		hrefs.push(href);
 	}
 	const screenUrl = webPath(webRoot, screenFile);
 	const files = [...new Set(hrefs.map(h => fromWebPath(webRoot, h, screenUrl)))].filter(f => f !== skin?.file);
@@ -84,17 +85,25 @@ export function scopeCss(css: string, file: string, webRoot: string, toUri: (fsP
 				match = matcher.toString();
 			}
 		}).processSync(rule.selector);
-		if (sources && rule.source?.start && rule.nodes.some(n => n.type === 'decl')) {
-			const media: string[] = [], supports: string[] = [];
-			let keyframes = false;
-			for (let parent: typeof rule.parent | Root['parent'] = rule.parent; parent; parent = parent.parent) {
-				if (parent.type !== 'atrule') { continue; }
-				if (parent.name === 'media') { media.push(parent.params); }
-				if (parent.name === 'supports') { supports.push(parent.params); }
-				keyframes ||= parent.name.endsWith('keyframes');
+		if (sources && rule.source?.start) {
+			const decls: [string, string][] = [];
+			for (const node of rule.nodes) {
+				if (node.type === 'decl') {
+					decls.push([node.prop, node.important ? `${node.value} !important` : node.value]);
+				}
 			}
-			if (!keyframes) {
-				sources.push({ file, line: rule.source.start.line - 1, ch: rule.source.start.column - 1, selector, match, media, supports });
+			if (decls.length) {
+				const media: string[] = [], supports: string[] = [];
+				let keyframes = false;
+				for (let parent: typeof rule.parent | Root['parent'] = rule.parent; parent; parent = parent.parent) {
+					if (parent.type !== 'atrule') { continue; }
+					if (parent.name === 'media') { media.push(parent.params); }
+					if (parent.name === 'supports') { supports.push(parent.params); }
+					keyframes ||= parent.name.endsWith('keyframes');
+				}
+				if (!keyframes) {
+					sources.push({ file, line: rule.source.start.line - 1, ch: rule.source.start.column - 1, selector, match, media, supports, decls });
+				}
 			}
 		}
 

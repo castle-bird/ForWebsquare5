@@ -75,23 +75,32 @@ export default async function ({ page, pickProperty }) {
 	await page.keyboard.press('Escape');
 	await page.waitForFunction(() => !document.querySelector('.help'));
 	console.log('Property: 도움말 코드 상자 passed');
-	// Style 칸: Shift+Enter는 줄바꿈(반영 안 함), Enter로 반영하고 입력칸에서 나옴
+	// 기존 하단 .style-area는 제거되고 Property·Event 옆 Style 탭으로 통합됨
+	assert.equal(await page.$('.style-area'), null, '하단 고정 style-area 제거');
+	await page.evaluate(() => window.tab('Style', '.pane').click());
+	await page.waitForSelector('.style-pane');
+	assert.deepEqual(await page.$$eval('.style-section-toggle > span:last-child', es => es.map(e => e.textContent)),
+		['인라인 Style', '여백 · 크기', '글꼴', '배경 · 테두리', '배치', '적용된 CSS'], 'Style 탭 섹션 순서');
+	// 인라인 Style 원문 칸: Shift+Enter는 줄바꿈(반영 안 함), Enter로 반영하고 입력칸에서 나옴
 	const styleBox = selector => page.$eval(selector, e => { const r = e.getBoundingClientRect(), s = getComputedStyle(e); return [r.top, r.left, r.width, s.marginTop, s.paddingTop, s.paddingLeft, s.lineHeight, s.fontSize, s.fontFamily, s.borderTopWidth, s.borderRadius, s.whiteSpace, s.wordBreak]; });
-	const viewing = await styleBox('.style-area .style-value');
-	await page.click('.style-area .style-value');
-	await page.waitForSelector('.style-area textarea');
-	assert.deepEqual(await styleBox('.style-area textarea'), viewing, '편집을 시작해도 상자 자리·여백·글꼴이 그대로(글자가 튀지 않음)');
+	await page.$eval('.style-raw .style-value', e => e.scrollIntoView({ block: 'center' }));
+	const viewing = await styleBox('.style-raw .style-value');
+	await page.click('.style-raw .style-value');
+	await page.waitForSelector('.style-raw textarea');
+	assert.deepEqual(await styleBox('.style-raw textarea'), viewing, '편집을 시작해도 상자 자리·여백·글꼴이 그대로(글자가 튀지 않음)');
 	assert.equal(viewing[10], '6px', 'Style 상자 모서리는 검색칸과 같은 6px');
 	await page.keyboard.type('width:1px;');
 	await page.keyboard.down('Shift'); await page.keyboard.press('Enter'); await page.keyboard.up('Shift');
 	await page.keyboard.type('height:2px;');
-	assert.equal(await page.$eval('.style-area textarea', el => el.value), 'width:1px;\nheight:2px;');
+	assert.equal(await page.$eval('.style-raw textarea', el => el.value), 'width:1px;\nheight:2px;');
 	assert.ok(!await page.evaluate(() => window.sent.some(m => m.name === 'style')), 'Shift+Enter로는 반영 안 함');
 	await page.keyboard.press('Enter');
 	await page.waitForFunction(() => window.sent.some(m => m.type === 'setAttr' && m.name === 'style' && m.value === 'width:1px;\nheight:2px;'));
-	assert.equal(await page.$('.style-area textarea'), null, 'Enter로 닫힘');
-	assert.ok(!await page.evaluate(() => document.activeElement?.closest('.style-area')?.matches('textarea')), '입력칸에서 나옴');
-	console.log('Style: Shift+Enter 줄바꿈·Enter 반영 passed');
+	assert.equal(await page.$('.style-raw textarea'), null, 'Enter로 닫힘');
+	assert.ok(!await page.evaluate(() => document.activeElement?.closest('.style-raw')?.matches('textarea')), '입력칸에서 나옴');
+	console.log('Style: 탭 원문 Shift+Enter 줄바꿈·Enter 반영 passed');
+	await page.evaluate(() => window.tab('Property', '.pane').click());
+	await page.waitForSelector('.kv');
 	// class 값: 화면에 적용된 CSS의 클래스가 목록으로 뜬다(타이핑 중인 마지막 낱말 기준·앞 글자가 같은 것 먼저·앞쪽에 쓴 것은 뺌). 고르면 그 낱말만 넣고 Enter로 반영
 	await page.evaluate(() => {
 		const [input, ...others] = window.testDefs;
@@ -184,4 +193,44 @@ export default async function ({ page, pickProperty }) {
 	assert.deepEqual(placeholder, [[true, '12px', 'ellipsis'], [true, '12px', 'ellipsis']], '검색 안내 문구 글꼴(코딩)·크기·줄임');
 	await page.screenshot({ path: path.join(tmpdir(), 'ws5-property-table.png'), clip: await page.$eval('.kv-wrap', e => { const r = e.getBoundingClientRect(); return { x: r.x, y: r.y - 40, width: Math.min(r.width, 420), height: Math.min(r.height + 40, 220), scale: 2 }; }) });
 	console.log('Property: 표 모양(카테고리 머리·값 있는 행 강조선·행 구분선) passed');
+	// 비주얼 Style 편집(박스 모델·정렬) 및 적용된 CSS 규칙 목록(취소선·파일 이동)
+	await page.evaluate(() => {
+		window.sent.length = 0;
+		const text = '<html xmlns:w2="urn:test"><body><w2:input id="ipt_name" class="same" style="color:#ff0000;"/></body></html>';
+		const root = window.parseXml(text);
+		root.children[0].children[0].def = 0;
+		window.send({ type: 'styles', css: ['.same { color: blue; padding: 4px; }'], rules: [
+			{ file: '/css/common.css', line: 11, ch: 0, selector: '.same', match: '.same', media: [], supports: [], decls: [['color', 'blue'], ['padding', '4px']] },
+		] });
+		window.send({ type: 'document', version: 20, text, root, script: { text: '' } });
+		window.tab('Design').click();
+		window.tab('Style', '.pane').click();
+	});
+	await page.waitForSelector('.style-css-rule');
+	const cssRule = await page.evaluate(() => ({
+		sel: document.querySelector('.style-css-sel')?.textContent,
+		link: document.querySelector('.style-css-link')?.textContent,
+		decls: [...document.querySelectorAll('.style-css-decl')].map(d => [d.textContent, d.classList.contains('overridden')]),
+	}));
+	assert.deepEqual(cssRule, {
+		sel: '.same',
+		link: 'common.css:12',
+		decls: [['color: blue;', true], ['padding: 4px;', false]],
+	}, '적용된 CSS 규칙과 인라인에 덮인 선언 취소선');
+	await page.click('.style-css-link');
+	await page.waitForFunction(() => window.sent.some(m => m.type === 'openCss'));
+	assert.deepEqual(await page.evaluate(() => window.sent.find(m => m.type === 'openCss').rules), [0], '규칙 파일 링크 클릭 시 openCss 요청');
+	await page.evaluate(() => { window.sent.length = 0; });
+	await page.click('input[aria-label="margin-top"]');
+	await page.keyboard.type('12'); await page.keyboard.press('Enter');
+	await page.waitForFunction(() => window.sent.some(m => m.type === 'setAttr' && m.name === 'style' && m.value === 'color:#ff0000;margin-top:12px;'));
+	await page.evaluate(() => { window.sent.length = 0; });
+	await page.click('button[aria-label="가운데 정렬"]');
+	await page.waitForFunction(() => window.sent.some(m => m.type === 'setAttr' && m.name === 'style' && m.value === 'color:#ff0000;text-align:center;'));
+	assert.match(await page.$eval('input[aria-label="background-color"]', e => e.placeholder), /^#[0-9A-F]{6}$/, '배경색 placeholder는 HEX 형식');
+	await page.evaluate(() => { window.sent.length = 0; });
+	await page.click('input[aria-label="font-family"]');
+	await page.keyboard.type('Pretendard'); await page.keyboard.press('Enter');
+	await page.waitForFunction(() => window.sent.some(m => m.type === 'setAttr' && m.name === 'style' && m.value === 'color:#ff0000;font-family:Pretendard;'));
+	console.log('Style: 비주얼 컨트롤·적용된 CSS 목록·파일 이동 passed');
 }

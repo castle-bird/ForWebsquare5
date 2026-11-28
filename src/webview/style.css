@@ -178,6 +178,16 @@ button.icon:hover { opacity: 1; background: var(--vscode-toolbar-hoverBackground
 .palette-favorite-row.drop-after { box-shadow: inset 0 -2px var(--vscode-focusBorder); }
 .right-panel-content { height: 100%; }
 .right-panel-content[inert] { visibility: hidden; }
+/* 우측 상단(Property·Event·Style)과 하단(Outline·Data) 경계: 본문이 손잡이에 겹치지 않게 하단 숨통을 두고, 하단 탭 줄에 은은한 헤더 톤으로 영역을 분리한다 */
+.right-panel-top > .pane { box-sizing: border-box; padding-bottom: 6px; }
+.resizer.right-panel-split { background: color-mix(in srgb, var(--vscode-foreground) 22%, var(--vscode-panel-border)); }
+.resizer.right-panel-split::before { inset: -5px 0; }
+.resizer.right-panel-split::after { width: 32px; height: 3px; opacity: .45; }
+.right-panel-bottom > .pane > .tab-bar {
+	padding: 6px 6px 4px;
+	background: color-mix(in srgb, var(--vscode-foreground) 5%, var(--vscode-sideBar-background));
+	box-shadow: inset 0 1px 0 color-mix(in srgb, var(--vscode-foreground) 6%, transparent);
+}
 .resizer.collapsed { width: 0; visibility: hidden; }
 .pane > .tab-body { --pad: 5px; padding: var(--pad); }
 .canvas-frame > .tab-body:has(.code-editor) { padding: 0; }
@@ -538,15 +548,91 @@ body.vscode-light .code-editor:not(.custom-theme) .cm-mapper-to-java, body.vscod
 .kv-search input { flex: 1; min-width: 0; }
 .kv-search ~ .kv-wrap .kv thead th { top: calc(36px - var(--pad, 0px)); }
 
-.style-area { flex: none; border-top: 1px solid var(--vscode-panel-border); padding: 6px 8px 8px; }
-.style-area > span { font-weight: 600; font-size: 11px; text-transform: uppercase; letter-spacing: 0.5px; color: var(--vscode-descriptionForeground); }
 .style-value {
-	box-sizing: border-box; width: 100%; margin-top: 4px; min-height: 52px; padding: 6px 8px;
+	box-sizing: border-box; width: 100%; min-height: 52px; padding: 6px 8px;
 	white-space: pre-wrap; word-break: break-all;
 	font-family: var(--vscode-editor-font-family); font-size: calc(var(--vscode-editor-font-size, 14px) - 2px); line-height: 1.4;
 	background: var(--vscode-input-background); border: 1px solid var(--vscode-input-border, var(--vscode-panel-border));
 	border-radius: var(--ctl-radius);
 }
+
+/* Style 탭 인스펙터 */
+.style-pane { display: flex; flex-direction: column; gap: 2px; padding: 0 2px 8px; font-family: var(--panel-font-family, var(--vscode-editor-font-family, monospace)); }
+.style-section { border-bottom: 1px solid color-mix(in srgb, var(--vscode-panel-border) 55%, transparent); padding-bottom: 8px; }
+.style-section:last-child { border-bottom: none; padding-bottom: 0; }
+.style-section.collapsed { padding-bottom: 2px; }
+.style-section-head { display: flex; align-items: center; justify-content: space-between; gap: 4px; min-height: 24px; }
+.style-section-toggle {
+	flex: 1; display: flex; align-items: center; gap: 4px; padding: 3px 2px; border: 0; background: none; cursor: pointer;
+	font: inherit; font-size: 11px; font-weight: 600; text-align: left;
+	color: var(--vscode-descriptionForeground);
+}
+.style-section-toggle:hover { color: var(--vscode-foreground); }
+.style-section-body { display: flex; flex-direction: column; gap: 6px; padding: 4px 2px 0; }
+.style-clear-btn, .style-prop-clear { flex: none; padding: 2px; font-size: 13px; }
+
+/* Form fields */
+.style-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.style-grid-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; }
+.style-grid-4 .style-ctl { padding: 0 4px; text-align: center; }
+.style-subgrid { display: flex; flex-direction: column; gap: 6px; padding: 6px; border-radius: 5px; background: color-mix(in srgb, var(--vscode-editor-background) 55%, transparent); border: 1px solid color-mix(in srgb, var(--vscode-panel-border) 50%, transparent); }
+.style-field { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.style-field-label { font-size: 10.5px; color: var(--vscode-descriptionForeground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.style-ctl {
+	box-sizing: border-box; width: 100%; min-width: 0; height: 24px; padding: 0 6px;
+	border: 1px solid var(--vscode-input-border, var(--vscode-panel-border)); border-radius: 4px;
+	background: var(--vscode-input-background); color: var(--vscode-input-foreground);
+	font-family: var(--vscode-editor-font-family, monospace); font-size: 11.5px; line-height: 22px;
+}
+.style-ctl:focus { outline: none; border-color: var(--vscode-focusBorder); }
+.style-ctl.is-set { box-shadow: inset 2px 0 0 0 var(--vscode-focusBorder); }
+.style-ctl::placeholder { color: color-mix(in srgb, var(--vscode-descriptionForeground) 70%, transparent); }
+.style-color-row { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.style-color-row .style-ctl { flex: 1; padding: 0 5px; }
+.style-swatch {
+	flex: none; width: 24px; height: 24px; padding: 1px; cursor: pointer;
+	border: 1px solid var(--vscode-input-border, var(--vscode-panel-border)); border-radius: 4px;
+	background: var(--vscode-input-background);
+}
+.style-swatch.is-inherited { opacity: 0.65; border-style: dashed; }
+.style-align {
+	display: flex; height: 24px; border: 1px solid var(--vscode-input-border, var(--vscode-panel-border));
+	border-radius: 4px; overflow: hidden; background: var(--vscode-input-background);
+}
+.style-align-btn {
+	flex: 1; display: inline-flex; align-items: center; justify-content: center; border: 0;
+	border-right: 1px solid color-mix(in srgb, var(--vscode-panel-border) 60%, transparent);
+	background: transparent; color: var(--vscode-descriptionForeground); cursor: pointer; padding: 0;
+}
+.style-align-btn:last-child { border-right: 0; }
+.style-align-btn svg { fill: currentColor; }
+.style-align-btn:hover { background: var(--vscode-list-hoverBackground); color: var(--vscode-foreground); }
+.style-align-btn.active { background: var(--vscode-button-background); color: var(--vscode-button-foreground); }
+
+/* Matched CSS rules */
+.style-css-empty { margin: 2px 0; font-size: 11.5px; color: var(--vscode-descriptionForeground); }
+.style-css-list { display: flex; flex-direction: column; gap: 6px; }
+.style-css-rule {
+	padding: 6px 8px; border-radius: 5px;
+	background: var(--vscode-editor-background);
+	border: 1px solid color-mix(in srgb, var(--vscode-panel-border) 70%, transparent);
+	font-family: var(--vscode-editor-font-family, monospace); font-size: 11px; line-height: 1.45;
+}
+.style-css-head { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; }
+.style-css-sel {
+	font-weight: 600; color: var(--vscode-foreground);
+	overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0;
+}
+.style-css-link {
+	flex: none; padding: 0; border: 0; background: none; cursor: pointer;
+	font: inherit; font-size: 10.5px; color: var(--vscode-textLink-foreground); text-decoration: underline;
+}
+.style-css-link:hover { color: var(--vscode-textLink-activeForeground, var(--vscode-textLink-foreground)); }
+.style-css-cond { font-size: 10px; color: var(--vscode-descriptionForeground); margin-top: 2px; word-break: break-word; }
+.style-css-decls { margin-top: 3px; padding-left: 8px; border-left: 2px solid color-mix(in srgb, var(--vscode-panel-border) 65%, transparent); }
+.style-css-decl { word-break: break-all; color: var(--vscode-foreground); }
+.style-css-decl.overridden { text-decoration: line-through; opacity: 0.48; }
+.style-css-prop { color: var(--vscode-descriptionForeground); }
 
 .tree-row { display: flex; align-items: center; gap: 6px; line-height: 24px; height: 24px; padding: 0 4px; border-radius: 3px; white-space: nowrap; cursor: pointer; user-select: none; }
 .tree-row { font-family: var(--panel-font-family, var(--vscode-editor-font-family, monospace)); }
@@ -898,9 +984,9 @@ input[type="checkbox"].switch:focus-visible { outline: 1px solid var(--vscode-fo
 }
 .kv td:has(.edit) { padding: 0; }
 .kv .edit { height: 20px; display: block; }
-/* 편집 중에도 보기 상태(.style-value)와 같은 자리·여백·줄바꿈: .edit의 margin: 0이 위 여백 4px을 지워 글자가 위로 튀던 것을 막는다 */
+/* 편집 중에도 보기 상태(.style-value)와 같은 자리·여백·줄바꿈 유지 */
 textarea.edit.style-value {
-	display: block; box-sizing: border-box; width: 100%; min-height: 52px; margin-top: 4px; padding: 6px 8px; white-space: pre-wrap; word-break: break-all;
+	display: block; box-sizing: border-box; width: 100%; min-height: 52px; margin-top: 0; padding: 6px 8px; white-space: pre-wrap; word-break: break-all;
 	font-family: var(--vscode-editor-font-family); font-size: calc(var(--vscode-editor-font-size, 14px) - 2px); line-height: 1.4;
 	border: 1px solid var(--vscode-focusBorder); outline: none;
 }

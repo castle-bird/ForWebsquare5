@@ -299,15 +299,16 @@ export default async function ({ page, pickProperty, clickTab }) {
 		});
 		await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
 		assert.equal(await page.evaluate(() => document.querySelector('.canvas-host').shadowRoot.querySelectorAll('.wse-frame.selected').length), 2, '속성 변경 뒤에도 다중 선택 유지');
-		await page.evaluate(() => { window.sent.length = 0; });
-		await page.click('.style-area .style-value');
+		await page.evaluate(() => { window.sent.length = 0; window.tab('Style', '.pane').click(); });
+		await page.waitForSelector('.style-raw .style-value');
+		await page.click('.style-raw .style-value');
 		await page.keyboard.down('Control'); await page.keyboard.press('a'); await page.keyboard.up('Control');
 		await page.keyboard.type('width:99px;top:2px;');
 		await page.keyboard.down('Control'); await page.keyboard.press('Enter'); await page.keyboard.up('Control');
 		await page.waitForFunction(() => window.sent.some(m => m.type === 'setAttr' && m.name === 'style'));
 		const styleMsg = await page.evaluate(() => window.sent.find(m => m.name === 'style'));
 		assert.deepEqual({ value: styleMsg.value, more: styleMsg.more }, { value: 'width:99px;top:2px;', more: [{ index: 2, value: 'width:99px;top:1px;' }] }, 'Style은 바뀐 속성(width)만 다른 컴포넌트에');
-		await page.evaluate(() => { window.sent.length = 0; });
+		await page.evaluate(() => { window.sent.length = 0; window.tab('Property', '.pane').click(); });
 		await page.evaluate(() => document.querySelector('.canvas-host').shadowRoot.querySelector('#m2').dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true })));
 		console.log('Property: 여러 개 선택 후 값·Style 변경 passed');
 		// 바인딩된 그리드의 본문 셀: Property의 id는 dataList 컬럼 id 목록에서 고른다(헤더 셀은 그대로 입력칸)

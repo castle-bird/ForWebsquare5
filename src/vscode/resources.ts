@@ -92,19 +92,21 @@ export function registerContextPaths(context: vscode.ExtensionContext): void {
 }
 
 /** engineRoot: 웹 루트에 기본 스킨이 없을 때 대신 읽을 설치본 엔진 폴더(웹뷰 localResourceRoots에 들어 있어야 한다) */
-export async function loadStyles(document: vscode.TextDocument, webview: vscode.Webview, webRoot: string, engineRoot?: string): Promise<Extract<ToWebview, { type: 'styles' }>> {
+export async function loadStyles(document: vscode.TextDocument, webview: vscode.Webview, webRoot: string, engineRoot?: string, onFiles?: (files: string[]) => void): Promise<Extract<ToWebview, { type: 'styles' }>> {
 	const css: string[] = [], rules: CssRuleSource[] = [], imports: string[] = [], failed: string[] = [], broken: string[] = [];
 	try {
 		const files = await stylesheetFiles(webRoot, document.uri.fsPath, document.getText(), engineRoot);
+		onFiles?.(files.map(f => f.file));
 		const texts = await Promise.all(files.map(({ file }) => readFile(file, 'utf8').catch(() => undefined)));
 		const toUri = (p: string) => webview.asWebviewUri(vscode.Uri.file(p)).toString();
 		for (let i = 0; i < files.length; i++) {
 			const { file, root } = files[i], text = texts[i];
+			const key = `${root}\n${file}`, uriBase = toUri(root);
 			if (text === undefined) {
+				scopedCss.delete(key);
 				failed.push(path.relative(root, file));
 				continue;
 			}
-			const key = `${root}\n${file}`, uriBase = toUri(root);
 			let scoped = scopedCss.get(key);
 			if (scoped?.text !== text || scoped.uriBase !== uriBase) {
 				const fileImports: string[] = [], errors: string[] = [], fileRules: CssRuleSource[] = [];

@@ -284,15 +284,15 @@ suite('components', () => {
 });
 
 suite('styles', () => {
-	test('CSS 규칙의 원본 파일·줄과 복합 선택자·조건을 보존하고 keyframes는 제외', () => {
+	test('CSS 규칙의 원본 파일·줄·선언과 복합 선택자·조건을 보존하고 keyframes는 제외', () => {
 		const root = path.join(os.tmpdir(), 'webroot'), file = path.join(root, 'base.css');
 		const sources: CssRuleSource[] = [];
-		const css = '/* note */\nbody .same { color: red; }\n@media (min-width: 600px) {\n @supports (display: grid) {\n  .parent > .same, #item { padding: 4px; }\n }\n}\n.same { color: blue; }\n@keyframes fade { from { opacity: 0; } to { opacity: 1; } }';
+		const css = '/* note */\nbody .same { color: red !important; }\n@media (min-width: 600px) {\n @supports (display: grid) {\n  .parent > .same, #item { padding: 4px; }\n }\n}\n.same { color: blue; }\n@keyframes fade { from { opacity: 0; } to { opacity: 1; } }';
 		scopeCss(css, file, root, p => p, undefined, undefined, sources);
 		assert.deepStrictEqual(sources, [
-			{ file, line: 1, ch: 0, selector: 'body .same', match: '.wse-page .same', media: [], supports: [] },
-			{ file, line: 4, ch: 2, selector: '.parent > .same, #item', match: '.parent > .same, #item', media: ['(min-width: 600px)'], supports: ['(display: grid)'] },
-			{ file, line: 7, ch: 0, selector: '.same', match: '.same', media: [], supports: [] },
+			{ file, line: 1, ch: 0, selector: 'body .same', match: '.wse-page .same', media: [], supports: [], decls: [['color', 'red !important']] },
+			{ file, line: 4, ch: 2, selector: '.parent > .same, #item', match: '.parent > .same, #item', media: ['(min-width: 600px)'], supports: ['(display: grid)'], decls: [['padding', '4px']] },
+			{ file, line: 7, ch: 0, selector: '.same', match: '.same', media: [], supports: [], decls: [['color', 'blue']] },
 		]);
 		const html: CssRuleSource[] = [];
 		scopeCss('html body .same { margin: 1px; }', file, root, p => p, undefined, undefined, html);

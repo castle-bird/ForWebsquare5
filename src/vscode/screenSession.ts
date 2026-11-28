@@ -4,6 +4,7 @@ import * as vscode from 'vscode';
 import { nodeAt, parseXml } from '../core/xmlModel';
 import { editableScript } from '../core/edit';
 import { errorMessage } from '../core/errors';
+import { stylesheetHrefs } from '../core/style';
 import type { NodeEdit } from '../core/nodeEdit';
 import type { CodeTarget, SettingsMenuItem, ToExtension, ToWebview } from '../core/protocol';
 import { ENGINE_PAGE, GENERATED_DIRS, fromWebPath, serial } from '../project/paths';
@@ -42,8 +43,9 @@ const SETTINGS_MENU: Record<SettingsMenuItem, [string, ...unknown[]]> = {
 	settings: ['workbench.action.openSettings', '@ext:castle-bird.for-websquare5'],
 };
 
-/** 웹 루트 바로 아래의 생성 폴더는 공통 JS 다시 읽기에서 제외 */
+/** 웹 루트 바로 아래의 생성 폴더는 공통 JS·CSS 다시 읽기에서 제외 */
 const NOT_MODULE_DIR = new RegExp(`^[\\\\/]?(${GENERATED_DIRS}|_wpack)[\\\\/_]`, 'i');
+const normPath = (p: string) => (path.sep === '\\' ? path.resolve(p).toLowerCase() : path.resolve(p));
 
 type Message<K extends ToExtension['type']> = Extract<ToExtension, { type: K }>;
 /** 연결 탭·ERD 저장소가 직접 받는 메시지를 뺀 모든 메시지에 처리기가 있어야 한다(새 메시지를 추가하면 여기서 컴파일 오류) */
@@ -69,6 +71,12 @@ export class ScreenSession {
 	private definitions: ReturnType<typeof loadDefinitions>;
 	private api?: ReturnType<ScreenSession['loadApi']>;
 	private styles: ReturnType<typeof loadStyles>;
+	/** 현재 화면에 적용된 CSS 파일 경로(정규화). 감시 이벤트에서 이 화면과 무관한 CSS 변경을 거른다 */
+	private styleFiles = new Set<string>();
+	private stylesLoaded = false;
+	private stylesLatest = 0;
+	/** 화면 XML의 <?xml-stylesheet?> 목록 시그니처: 바뀔 때만 CSS 목록을 다시 읽는다 */
+	private styleHrefs: string;
 	private modules?: ReturnType<typeof loadModules>;
 	private secondaryStarted = false;
 	private readonly udcs: Promise<Set<string>>;
@@ -81,7 +89,7 @@ export class ScreenSession {
 	 * 화면 XML(Source·Script)과 연결 파일은 따로 줄 세운다(느린 Java 포맷이 화면 편집을 막지 않게)
 	 */
 	private readonly codeQueues = new Map<string, Promise<unknown>>();
-	private readonly timers: { document?: NodeJS.Timeout; git?: NodeJS.Timeout; modules?: NodeJS.Timeout; early?: NodeJS.Timeout } = {};
+	private readonly timers: { document?: NodeJS.Timeout; git?: NodeJS.Timeout; modules?: NodeJS.Timeout; styles?: NodeJS.Timeout; early?: NodeJS.Timeout } = {};
 	private readonly browserPreview: BrowserPreview;
 	private readonly links: LinkedFiles;
 	private readonly usedTables: UsedTablesStore;
@@ -92,15 +100,16 @@ export class ScreenSession {
 		private readonly webRoot: string, private readonly host: SessionHost, private readonly engineRoot?: string) {
 		this.browserPreview = new BrowserPreview(document, panel.webview, webRoot, on => void this.post({ type: 'browserPreview', on }), this.engineRoot);
 		this.definitions = this.trackDefinitions();
-		this.styles = loadStyles(document, panel.webview, webRoot, this.engineRoot);
+		this.styleHrefs = stylesheetHrefs(document.getText()).join('\n');
+		this.styles = this.loadCurrentStyles();
 		this.udcs = udcNames(webRoot).catch(() => new Set<string>());
 		this.links = new LinkedFiles(document, this.post);
 		this.usedTables = new UsedTablesStore(document.uri, host.workspaceState, vscode.Uri.joinPath(host.tablesFolder, 'used-tables'), this.post);
 		this.xmlBlame = blameFeed(() => this.sendBlame());
-		// 공통 JS(config.xml engine module)·config.xml이 저장되면 다시 읽어 자동완성·설명에 반영. 어떤 .js가 공통인지는 config.xml이 정하므로 다 받고 모아서 다시 읽는다
-		const moduleWatcher = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(vscode.Uri.file(webRoot), '{**/*.js,websquare/config.xml}'));
-		const reloadModules = (uri: vscode.Uri) => {
-			if ((!this.modules && !this.secondaryStarted) || NOT_MODULE_DIR.test(path.relative(webRoot, uri.fsPath))) {
+		// 공통 JS(config.xml engine module)·프로젝트 CSS·config.xml이 바뀌면 다시 읽어 캔버스·미리보기·자동완성에 즉시 반영한다
+		const resourceWatcher = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(vscode.Uri.file(webRoot), '{**/*.js,**/*.css,websquare/config.xml}'));
+		const reloadModules = () => {
+			if (!this.modules && !this.secondaryStarted) {
 				return;
 			}
 			clearTimeout(this.timers.modules);
@@ -109,11 +118,31 @@ export class ScreenSession {
 				void this.modules.then(this.post);
 			}, 300);
 		};
-		moduleWatcher.onDidChange(reloadModules);
-		moduleWatcher.onDidCreate(reloadModules);
-		moduleWatcher.onDidDelete(reloadModules);
+		const onResourceChange = (uri: vscode.Uri, styleDelay = 120) => {
+			const rel = path.relative(webRoot, uri.fsPath);
+			if (rel.startsWith('..') || path.isAbsolute(rel) || NOT_MODULE_DIR.test(rel)) {
+				return;
+			}
+			const isConfig = rel.replaceAll('\\', '/').toLowerCase() === 'websquare/config.xml';
+			const isCss = /\.css$/i.test(uri.fsPath);
+			const isJs = /\.js$/i.test(uri.fsPath);
+			if (isConfig || (isCss && (!this.stylesLoaded || this.styleFiles.has(normPath(uri.fsPath))))) {
+				this.scheduleStylesReload(styleDelay);
+			}
+			if (isConfig || isJs) {
+				reloadModules();
+			}
+		};
+		resourceWatcher.onDidChange(uri => onResourceChange(uri));
+		resourceWatcher.onDidCreate(uri => onResourceChange(uri));
+		resourceWatcher.onDidDelete(uri => onResourceChange(uri));
 		this.subs = [
-			moduleWatcher,
+			resourceWatcher,
+			vscode.workspace.onDidSaveTextDocument(saved => {
+				if (saved !== document && saved.uri.fsPath) {
+					onResourceChange(saved.uri, 50);
+				}
+			}),
 			vscode.workspace.onDidChangeConfiguration(e => {
 				const changed = (key: SetupKey) => e.affectsConfiguration(`for-websquare5.${key}`, document.uri);
 				if (affectsCodeOptions(e)) {
@@ -128,8 +157,7 @@ export class ScreenSession {
 				}
 				// 컨텍스트 경로가 바뀌면 웹 경로로 찾는 CSS·공통 JS·프레임·이미지를 다시 읽는다
 				if (e.affectsConfiguration('for-websquare5.contextPath', document.uri)) {
-					this.styles = loadStyles(document, panel.webview, webRoot, this.engineRoot);
-					void this.styles.then(this.post);
+					this.reloadStyles();
 					if (this.modules) {
 						this.modules = loadModules(webRoot);
 						void this.modules.then(this.post);
@@ -155,6 +183,11 @@ export class ScreenSession {
 				if (e.document === document) {
 					clearTimeout(this.timers.document);
 					this.timers.document = setTimeout(() => void this.sendDocument(), 300);
+					const nextHrefs = stylesheetHrefs(document.getText()).join('\n');
+					if (nextHrefs !== this.styleHrefs) {
+						this.styleHrefs = nextHrefs;
+						this.scheduleStylesReload(300);
+					}
 					this.xmlBlame.schedule();
 				}
 			}),
@@ -195,6 +228,29 @@ export class ScreenSession {
 
 	private ensureModules() {
 		return (this.modules ??= loadModules(this.webRoot));
+	}
+
+	private loadCurrentStyles() {
+		return loadStyles(this.document, this.panel.webview, this.webRoot, this.engineRoot, files => {
+			this.styleFiles = new Set(files.map(normPath));
+			this.stylesLoaded = true;
+		});
+	}
+
+	private reloadStyles() {
+		const request = ++this.stylesLatest;
+		const loading = this.loadCurrentStyles();
+		this.styles = loading;
+		void loading.then(msg => {
+			if (!this.disposed && request === this.stylesLatest) {
+				void this.post(msg);
+			}
+		});
+	}
+
+	private scheduleStylesReload(ms = 120) {
+		clearTimeout(this.timers.styles);
+		this.timers.styles = setTimeout(() => this.reloadStyles(), ms);
 	}
 
 	private reloadDefinitions() {
@@ -451,6 +507,7 @@ export class ScreenSession {
 		clearTimeout(this.timers.document);
 		clearTimeout(this.timers.git);
 		clearTimeout(this.timers.modules);
+		clearTimeout(this.timers.styles);
 		clearTimeout(this.timers.early);
 		this.xmlBlame.dispose();
 		this.browserPreview.dispose();

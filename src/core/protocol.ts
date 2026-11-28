@@ -57,7 +57,7 @@ export type ToWebview =
 	// ERD 사용 테이블. folder 없음 = 저장 폴더를 아직 안 고름. external: 바깥(AI·사람·공유)에서 JSON을 고쳐 다시 읽음(되돌리기 기록은 이어 감)
 	| { type: 'usedTables'; folder?: string; file?: string; data?: UsedTables; error?: string; external?: boolean };
 
-/** 로드한 CSS 규칙의 원본 위치. line/ch는 0부터 시작한다. */
+/** 로드한 CSS 규칙의 원본 위치와 선언. line/ch는 0부터 시작한다. */
 export interface CssRuleSource {
 	file: string;
 	line: number;
@@ -66,6 +66,8 @@ export interface CssRuleSource {
 	match: string;
 	media: string[];
 	supports: string[];
+	/** 이 규칙에 적힌 CSS 선언([속성, 값], !important 포함) */
+	decls?: [string, string][];
 }
 
 /**

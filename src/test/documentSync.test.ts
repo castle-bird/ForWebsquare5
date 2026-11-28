@@ -43,7 +43,7 @@ suite('디자이너 편집 동기화', () => {
 			vscode: {
 				Uri: { file: (s: string) => s, joinPath: (...s: string[]) => s.join('/') },
 				RelativePattern: class {},
-				workspace: { createFileSystemWatcher: () => ({ ...disposable, onDidChange: event, onDidCreate: event, onDidDelete: event }), onDidChangeConfiguration: event, onDidChangeTextDocument: event },
+				workspace: { createFileSystemWatcher: () => ({ ...disposable, onDidChange: event, onDidCreate: event, onDidDelete: event }), onDidChangeConfiguration: event, onDidChangeTextDocument: event, onDidSaveTextDocument: event },
 				window: { showErrorMessage() {}, showWarningMessage() {} },
 			},
 			'project/frames': { attachFrames: async () => { if (blockFrames) { frameStarted = true; await frames; } } },
@@ -103,7 +103,7 @@ suite('디자이너 편집 동기화', () => {
 			vscode: {
 				Uri: { file: (s: string) => s, joinPath: (...s: string[]) => s.join('/') },
 				RelativePattern: class {},
-				workspace: { createFileSystemWatcher: () => ({ ...disposable, onDidChange: event, onDidCreate: event, onDidDelete: event }), onDidChangeConfiguration: event, onDidChangeTextDocument: event },
+				workspace: { createFileSystemWatcher: () => ({ ...disposable, onDidChange: event, onDidCreate: event, onDidDelete: event }), onDidChangeConfiguration: event, onDidChangeTextDocument: event, onDidSaveTextDocument: event },
 				window: { showErrorMessage() {}, showWarningMessage() {} },
 			},
 			'project/frames': { attachFrames: async () => {} },
@@ -143,5 +143,104 @@ suite('디자이너 편집 동기화', () => {
 			assert.ok(apiIdx > docIdx, 'loadApiDocs는 첫 document 전송 뒤에 호출됨');
 			assert.ok(modulesIdx > docIdx, 'engineModules는 첫 document 전송 뒤에 호출됨');
 		} finally { dispose(); }
+	});
+
+	test('CSS 파일 변경·저장·xml-stylesheet 변경 시 styles를 즉시 다시 보내고 무관한 CSS는 무시함', async () => {
+		const fs = await import('node:fs');
+		const os = await import('node:os');
+		const webRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'ws5-css-hot-'));
+		const usedCss = path.join(webRoot, 'used.css');
+		const otherCss = path.join(webRoot, 'other.css');
+		fs.writeFileSync(usedCss, '.a { color: red; }');
+		fs.writeFileSync(otherCss, '.x { color: gray; }');
+		let xmlText = '<?xml-stylesheet type="text/css" href="/used.css"?><html xmlns:w2="http://www.inswave.com/websquare"><body><group/></body></html>';
+		const document = { version: 1, uri: { fsPath: path.join(webRoot, 'main.xml') }, getText: () => xmlText };
+		const sent: ToWebview[] = [];
+		const disposable = { dispose() {} }, event = () => disposable;
+		let onWatcherChange!: (uri: { fsPath: string }) => void;
+		let onSave!: (doc: { uri: { fsPath: string } }) => void;
+		let onDocChange!: (e: { document: unknown }) => void;
+		let dispose!: () => void;
+		let styleLoadCalls = 0;
+		const ScreenSession = await loadSession({
+			vscode: {
+				Uri: { file: (s: string) => ({ fsPath: s, toString: () => s }), joinPath: (...s: string[]) => s.join('/') },
+				RelativePattern: class {},
+				workspace: {
+					createFileSystemWatcher: () => ({
+						...disposable,
+						onDidChange: (fn: typeof onWatcherChange) => { onWatcherChange = fn; return disposable; },
+						onDidCreate: event,
+						onDidDelete: event,
+					}),
+					onDidChangeConfiguration: event,
+					onDidChangeTextDocument: (fn: typeof onDocChange) => { onDocChange = fn; return disposable; },
+					onDidSaveTextDocument: (fn: typeof onSave) => { onSave = fn; return disposable; },
+				},
+				window: { showErrorMessage() {}, showWarningMessage() {} },
+			},
+			'project/frames': { attachFrames: async () => {} },
+			'project/components': { annotate() {} },
+			'project/styles': {
+				stylesheetFiles: async (_root: string, _screen: string, text: string) => {
+					styleLoadCalls++;
+					return text.includes('other.css')
+						? [{ file: usedCss, root: webRoot }, { file: otherCss, root: webRoot }]
+						: [{ file: usedCss, root: webRoot }];
+				},
+				scopeCss: (css: string) => css,
+			},
+			'project/modules': { udcNames: async () => new Set(), engineModules: async () => ({ files: [], failed: [] }) },
+			'project/apiDocs': { loadApiDocs: async () => ({ api: {} }) },
+			'vscode/setup': { resolvePath: async () => undefined, offerSetup() {}, onDidChangeInstall: event },
+			'vscode/links': { LinkedFiles: class { handle() { return false; } dispose() {} } },
+			'vscode/tables': { UsedTablesStore: class { handle() { return false; } dispose() {} } },
+			'vscode/browserPreview': { BrowserPreview: class { update() {} dispose() {} } },
+			'vscode/gitBase': { onGitChange: event, blameFeed: () => ({ schedule() {}, dispose() {} }) },
+			'vscode/viewSettings': { onBlameToggled: event },
+		});
+		const panel = { webview: {
+			asWebviewUri: (uri: { fsPath: string }) => uri.fsPath,
+			postMessage: async (msg: ToWebview) => { sent.push(msg); return true; },
+			onDidReceiveMessage: event,
+		}, onDidDispose: (fn: () => void) => { dispose = fn; } };
+		new ScreenSession(document, panel, webRoot, { globalState: {}, workspaceState: {}, tablesFolder: 'storage', broadcast() {} });
+		const wait = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
+		const waitUntil = async (pred: () => boolean, timeout = 1500) => {
+			const end = Date.now() + timeout;
+			while (!pred() && Date.now() < end) { await wait(15); }
+		};
+		try {
+			// 초기 로드 완료 대기
+			await waitUntil(() => styleLoadCalls >= 1);
+			await wait(20);
+			assert.strictEqual(styleLoadCalls, 1);
+
+			// 무관한 CSS 변경은 다시 읽지 않음
+			onWatcherChange({ fsPath: otherCss });
+			await wait(180); // styles 디바운스(120ms) 초과 대기
+			assert.strictEqual(styleLoadCalls, 1, '참조하지 않는 CSS 변경은 무시');
+
+			// 참조 중인 CSS 수정 + 저장 시 즉시 새 styles 전송
+			fs.writeFileSync(usedCss, '.a { color: blue; }');
+			onSave({ uri: { fsPath: usedCss } });
+			await waitUntil(() => sent.some(m => m.type === 'styles'));
+			const latest = sent.filter(m => m.type === 'styles').at(-1);
+			assert.deepStrictEqual(latest && latest.type === 'styles' ? { css: [...latest.css], error: latest.error } : latest,
+				{ css: ['.a { color: blue; }'], error: undefined }, '수정된 CSS가 즉시 전송됨');
+
+			// 화면 XML의 <?xml-stylesheet?> 변경 시에도 styles 재로드
+			sent.length = 0;
+			xmlText = '<?xml-stylesheet type="text/css" href="/used.css"?><?xml-stylesheet type="text/css" href="/other.css"?><html xmlns:w2="http://www.inswave.com/websquare"><body><group/></body></html>';
+			document.version++;
+			onDocChange({ document });
+			await waitUntil(() => sent.some(m => m.type === 'styles'));
+			const added = sent.filter(m => m.type === 'styles').at(-1);
+			assert.deepStrictEqual(added && added.type === 'styles' ? [...added.css] : added,
+				['.a { color: blue; }', '.x { color: gray; }'], 'xml-stylesheet 추가 시 새 CSS 반영');
+		} finally {
+			dispose();
+			fs.rmSync(webRoot, { recursive: true, force: true });
+		}
 	});
 });

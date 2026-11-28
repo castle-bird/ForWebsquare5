@@ -353,11 +353,11 @@ function App() {
 			<Panel id="right-panel" className="right-panel" panelRef={rightPanel} defaultSize={320} minSize={220} collapsible collapsedSize={0} onResize={size => setRightOpen(size.asPercentage > 0)}>
 				<div className="right-panel-content" data-panel-font={panelFont} inert={!rightOpen}>
 				<Group orientation="vertical">
-					<Panel defaultSize="55%" minSize={120}>
-						<PropertyPane node={node} def={node && defOf(node, defs?.defs)} choices={cellIds || classNames.length ? { ...cellIds && { id: cellIds }, ...classNames.length && { class: classNames } } : undefined} warning={defs?.error} onEdit={editSelected} onScript={eventName => node && openEventHandler(node, eventName)} />
+					<Panel className="right-panel-top" defaultSize="55%" minSize={120}>
+						<PropertyPane node={node} def={node && defOf(node, defs?.defs)} choices={cellIds || classNames.length ? { ...cellIds && { id: cellIds }, ...classNames.length && { class: classNames } } : undefined} warning={defs?.error} designVisible={shownTab === 'Design'} onEdit={editSelected} onScript={eventName => node && openEventHandler(node, eventName)} />
 					</Panel>
-					<Separator className="resizer" />
-					<Panel defaultSize="45%" minSize={120}>
+					<Separator className="resizer right-panel-split" />
+					<Panel className="right-panel-bottom" defaultSize="45%" minSize={120}>
 						<TreePane body={body} dataRoots={dataRoots} model={model} dataCollection={dataCollection} outline={outline} data={data}
 							onOutlineContext={outlineContext} onDataContext={dataContext} onOpenEditor={openEditor} onOpenDataEditor={openDataEditor} />
 					</Panel>

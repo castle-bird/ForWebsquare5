@@ -11,7 +11,7 @@ import { loadDefaultStyles, parseComponents } from '../project/components';
 import { readWebConfig } from '../project/config';
 import { cached, serial } from '../project/paths';
 import { applyEdits, deleteNode, encodeScript, leadOf, scriptBody, setAttribute, setText, sourceChange } from '../core/edit';
-import { setStyle, styleChanges } from '../core/style';
+import { boxSides, normalizeLength, setBoxSide, setStyle, styleChanges, stylesheetHrefs, toHexColor } from '../core/style';
 import { SCREEN } from './helpers';
 
 suite('edit', () => {
@@ -251,6 +251,30 @@ suite('edit', () => {
 	test('styleChanges: 바뀐·지운 속성만(대소문자·공백 무시)', () => {
 		assert.deepStrictEqual(styleChanges('width: 10px; TOP:1px;left:0', 'width:99px;top:1px;color:red'), { width: '99px', left: undefined, color: 'red' });
 		assert.deepStrictEqual(styleChanges(undefined, undefined), {});
+	});
+
+	test('Style 탭 헬퍼: 길이 정규화·박스 방향 분해/갱신·색상 변환·xml-stylesheet 추출', () => {
+		assert.strictEqual(normalizeLength(' 12 '), '12px');
+		assert.strictEqual(normalizeLength('-4.5'), '-4.5px');
+		assert.strictEqual(normalizeLength('0'), '0');
+		assert.strictEqual(normalizeLength('100%'), '100%');
+		assert.strictEqual(normalizeLength('calc(100% - 8px)'), 'calc(100% - 8px)');
+		assert.strictEqual(normalizeLength('   '), undefined);
+
+		assert.deepStrictEqual(boxSides('margin: 8px 4px; margin-left: 2px;', 'margin'), { top: '8px', right: '4px', bottom: '8px', left: '2px' });
+		assert.deepStrictEqual(boxSides('padding: 1px calc(2px + 3px) 4px;', 'padding'), { top: '1px', right: 'calc(2px + 3px)', bottom: '4px', left: 'calc(2px + 3px)' });
+		assert.strictEqual(setBoxSide('width:10px;', 'margin', 'top', '8px'), 'width:10px;margin-top:8px;', 'shorthand가 없으면 개별 속성만 추가');
+		assert.strictEqual(setBoxSide('margin:10px;', 'margin', 'top', '20px'), 'margin:20px 10px 10px;', 'shorthand가 있으면 축약형 갱신');
+		assert.strictEqual(setBoxSide('margin:10px;margin-top:5px;', 'margin', 'top', '10px'), 'margin:10px;', '기존 longhand를 합쳐 축약');
+		assert.strictEqual(setBoxSide('margin:10px;', 'margin', 'top', undefined), 'margin-right:10px;margin-bottom:10px;margin-left:10px;', '한 방향만 지우면 나머지 방향 보존');
+
+		assert.strictEqual(toHexColor('#abc'), '#aabbcc');
+		assert.strictEqual(toHexColor('#123456'), '#123456');
+		assert.strictEqual(toHexColor('rgb(37, 99, 235)'), '#2563eb');
+		assert.strictEqual(toHexColor('rgba(0, 0, 0, 0)'), undefined);
+		assert.strictEqual(toHexColor('var(--primary)'), undefined);
+
+		assert.deepStrictEqual(stylesheetHrefs('<?xml-stylesheet type="text/css" href="/a.css"?><?xml-stylesheet href="b.css"?>'), ['/a.css', 'b.css']);
 	});
 
 	test('Source 원문은 바뀐 가운데 부분만 수정', () => {
