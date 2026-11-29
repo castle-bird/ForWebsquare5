@@ -187,7 +187,19 @@ export default async function ({ page, pickProperty }) {
 	});
 	assert.deepEqual(search.select, search.input, `Key 선택과 입력칸이 같은 모양: ${JSON.stringify(search)}`);
 	assert.deepEqual([search.input[0], search.input[5], search.tree[0], search.tree[5], search.tree[3], search.tree[4]], [28, '6px', 28, '6px', search.input[3], search.input[4]], '트리 검색칸과 같은 높이·모서리·색');
-	assert.equal(search.padding, '0px 3px 8px', '검색칸 둘레 여백(팔레트·트리와 같은 좌우 8px 정렬)');
+	assert.equal(search.padding, '5px 3px 8px', '검색칸 둘레 여백(팔레트·트리와 같은 좌우 8px 정렬, 위는 패널 여백을 안에 채움)');
+	// 스크롤해도 검색칸이 위로 밀리지 않는다
+	const drift = await page.evaluate(() => {
+		const bar = document.querySelector('.kv-search'), body = bar.closest('.tab-body'), top = () => bar.getBoundingClientRect().top;
+		body.style.maxHeight = '80px';
+		const before = top();
+		body.scrollTop = 100;
+		const result = { scrolled: body.scrollTop, moved: top() - before };
+		body.scrollTop = 0;
+		body.style.maxHeight = '';
+		return result;
+	});
+	assert.ok(drift.scrolled > 0 && drift.moved === 0, `스크롤해도 검색칸 고정: ${JSON.stringify(drift)}`);
 	// 안내 문구까지 코딩 글꼴 12px, 길면 …(잘려도 글자가 반쪽으로 끊기지 않음)
 	const placeholder = await page.evaluate(() => [document.querySelector('.kv-search input'), document.querySelector('.pane .tree-search input')].map(i => { const s = getComputedStyle(i, '::placeholder'); return [s.fontFamily.includes('monospace'), s.fontSize, getComputedStyle(i).textOverflow]; }));
 	assert.deepEqual(placeholder, [[true, '12px', 'ellipsis'], [true, '12px', 'ellipsis']], '검색 안내 문구 글꼴(코딩)·크기·줄임');

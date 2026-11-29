@@ -162,8 +162,9 @@ button.icon:hover { opacity: 1; background: var(--vscode-toolbar-hoverBackground
 .palette-pane header { box-sizing: border-box; height: 33px; display: flex; align-items: center; margin-bottom: 5px; padding: 0 18px; font-weight: 600; font-size: 12px; border-bottom: 1px solid var(--vscode-panel-border); }
 .palette-search { padding: 0 8px 8px; }
 .palette-search input { width: 100%; }
-/* Outline·Data 트리 검색칸: 팔레트 검색칸과 같은 모양(트리가 스크롤돼도 위에 남는다. 패널 안쪽 여백 5px을 빼 좌우 8px을 맞춘다) */
-.palette-search.tree-search { position: sticky; top: calc(-1 * var(--pad, 0px)); left: 0; z-index: 3; padding: 0 3px 8px; background: var(--vscode-sideBar-background); }
+/* Outline·Data 트리 검색칸: 팔레트 검색칸과 같은 모양(트리가 스크롤돼도 위에 남는다. 패널 안쪽 여백 5px을 빼 좌우 8px을 맞춘다).
+   처음부터 붙는 자리(위 여백만큼 위)에 두고 그 여백을 안쪽에 채워, 스크롤해도 칸이 움직이지 않는다 */
+.palette-search.tree-search { position: sticky; top: calc(-1 * var(--pad, 0px)); left: 0; z-index: 3; margin-top: calc(-1 * var(--pad, 0px)); padding: var(--pad, 0px) 3px 8px; background: var(--vscode-sideBar-background); }
 .palette-list { flex: 1; overflow: auto; min-height: 0; padding: 0 4px 8px; }
 .palette-list button { display: flex; align-items: center; gap: 7px; width: 100%; text-align: left; border: none; background: none; padding: 6px 8px; cursor: pointer; border-radius: 3px; }
 .palette-list button:hover { background: var(--vscode-list-hoverBackground); }
@@ -552,8 +553,8 @@ body.vscode-light .code-editor:not(.custom-theme) .cm-mapper-to-java, body.vscod
 /* Property·Event 검색칸: 팔레트·Outline·Data 검색칸과 같은 모양(기본 입력 컴포넌트: 28px·둥근 6px·포커스 링, 위에 남는 sticky, 좌우 8px).
    Key·Value 선택과 입력칸은 같은 높이·글꼴·글자색·안쪽 여백이라 글자 줄이 맞는다 */
 .kv-search {
-	position: sticky; top: calc(-1 * var(--pad, 0px)); z-index: 3;
-	display: flex; gap: 6px; box-sizing: border-box; padding: 0 3px 8px;
+	position: sticky; top: calc(-1 * var(--pad, 0px)); z-index: 3; margin-top: calc(-1 * var(--pad, 0px));
+	display: flex; gap: 6px; box-sizing: border-box; padding: var(--pad, 0px) 3px 8px;
 	background: var(--vscode-sideBar-background);
 }
 /* 검색칸(팔레트·Property·Outline·Data) 글자·안내 문구는 모두 코딩 글꼴(editor.fontFamily) 12px. 안내 문구가 길면 …로 줄인다 */
@@ -561,7 +562,7 @@ body.vscode-light .code-editor:not(.custom-theme) .cm-mapper-to-java, body.vscod
 :is(.palette-search, .kv-search, .tree-search) input { text-overflow: ellipsis; }
 .kv-search select { flex: none; min-width: 78px; padding: 0 8px; }
 .kv-search input { flex: 1; min-width: 0; }
-.kv-search ~ .kv-wrap .kv thead th { top: calc(36px - var(--pad, 0px)); }
+.kv-search ~ .kv-wrap .kv thead th { top: 36px; }
 
 .style-value {
 	box-sizing: border-box; width: 100%; min-height: 52px; padding: 6px 8px;
