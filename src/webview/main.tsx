@@ -106,6 +106,9 @@ function App() {
 	const jsApiOpen = useEditorStore(s => s.jsApiPanelFile) ?? jsApiDefault;
 	const setJsApiOpen = useEditorStore(s => s.setJsApiPanelFile);
 	const jsApiView = useJsApiView();
+	/** JS API 패널 너비(px): 끌어 놓을 때만 저장해 모든 화면이 같은 너비로 연다 */
+	const jsApiWidth = useEditorStore(s => s.jsApiWidth) ?? 300;
+	const jsApiPixels = useRef(jsApiWidth);
 	const rightPanel = usePanelRef();
 	const rightTopPanel = usePanelRef();
 	const rightBottomPanel = usePanelRef();
@@ -388,14 +391,20 @@ function App() {
 								onHistory={rows => post({ type: 'editHistory', version: doc.version, index: head.index, rows })} />
 							: doc ? <EmptyState kind="warning">head가 없는 화면입니다.</EmptyState> : LOADING,
 						[ERD_TAB]: <Suspense fallback={LOADING}><UsedTablesPane root={root} /></Suspense>,
-						Script: doc ? <div className="script-layout">
-							<CodeEditor ref={scriptRef} target="script" lang={scriptLanguage} complete={jsTools.complete} hover={jsTools.hover} definition={jsTools.definition} signature={jsTools.signature} lint="js" text={doc.script.text} version={doc.version}
-								readOnly={!!doc.script.note} notes={[api?.error, modules?.error, doc.script.note]} post={post} />
-							{jsApiOpen && <aside className="script-jsapi" data-panel-font={panelFont} aria-label="JS API">
-								<JsApiPane view={jsApiView} canInsert={!doc.script.note} onClose={() => setJsApiOpen(false)}
-									onInsertScript={(text, snippet) => scriptRef.current?.insertAtCursor(text, snippet)} />
-							</aside>}
-						</div> : LOADING,
+						Script: doc ? <Group orientation="horizontal" className="script-layout"
+							onLayoutChanged={(_, meta) => { if (meta.isUserInteraction) { useEditorStore.getState().setJsApiWidth(Math.round(jsApiPixels.current)); } }}>
+							<Panel key="script-code" id="script-code" minSize={200}>
+								<CodeEditor ref={scriptRef} target="script" lang={scriptLanguage} complete={jsTools.complete} hover={jsTools.hover} definition={jsTools.definition} signature={jsTools.signature} lint="js" text={doc.script.text} version={doc.version}
+									readOnly={!!doc.script.note} notes={[api?.error, modules?.error, doc.script.note]} post={post} />
+							</Panel>
+							{jsApiOpen && <Separator key="jsapi-resizer" className="resizer" />}
+							{jsApiOpen && <Panel key="script-jsapi" id="script-jsapi" defaultSize={jsApiWidth} minSize={220} maxSize="70%" onResize={size => { jsApiPixels.current = size.inPixels; }}>
+								<aside className="script-jsapi" data-panel-font={panelFont} aria-label="JS API">
+									<JsApiPane view={jsApiView} canInsert={!doc.script.note} onClose={() => setJsApiOpen(false)}
+										onInsertScript={(text, snippet) => scriptRef.current?.insertAtCursor(text, snippet)} />
+								</aside>
+							</Panel>}
+						</Group> : LOADING,
 						Source: doc ? <CodeEditor target="source" lang={XML} complete={xmlComplete} hover={xmlHoverSource} lint="xml" text={doc.text} version={doc.version} post={post} /> : LOADING,
 						...linkTabs.items,
 					}} />

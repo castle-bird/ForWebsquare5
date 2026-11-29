@@ -16,9 +16,10 @@ export default async function ({ page }) {
 	assert.equal(await page.$('.script-jsapi'), null, '설정을 끄면 패널 닫힘');
 	assert.deepEqual(await page.evaluate(() => window.sent.filter(m => m.type === 'setJsApiPanel')), [{ type: 'setJsApiPanel', on: false }], '설정 저장 메시지');
 	await toggleSetting();
-	await page.waitForSelector('.script-layout > .code-editor + .script-jsapi .jsapi-group-row');
+	await page.waitForSelector('.script-layout .script-jsapi .jsapi-group-row');
 	const rows = () => page.$$eval('.jsapi-row .jsapi-label', es => es.map(e => e.textContent));
 	assert.deepEqual(await rows(), [], '처음에는 모든 묶음이 접힘');
+	assert.equal(await page.$eval('.jsapi-favorites .empty-text', e => e.textContent), '별을 눌러 추가', '비어 있는 즐겨찾기 안내(팔레트와 같은 문구)');
 
 	await page.click('.jsapi-title .codicon-expand-all');
 	assert.deepEqual(await rows(), ['format(value, pattern)'], '모두 펼치기: 하네스 공통 JS의 메서드만(변수·속성·빈 네임스페이스 제외)');
@@ -86,11 +87,38 @@ export default async function ({ page }) {
 	await page.keyboard.press('Tab');
 	assert.equal(await selected(), 'pattern', 'Tab으로 다음 인자');
 
+	// 즐겨찾기: 별을 누르면 맨 위 묶음에 스코프와 함께 보이고 저장 메시지를 보냄, 다시 누르면 해제
+	await page.evaluate(() => { window.sent.length = 0; });
+	await page.hover('.jsapi-row');
+	await page.click('.jsapi-row .jsapi-fav');
+	assert.deepEqual(await page.$$eval('.jsapi-favorites .jsapi-row .jsapi-label', es => es.map(e => e.textContent)), ['app.util.format(value, pattern)'], '즐겨찾기 묶음');
+	assert.deepEqual(await page.evaluate(() => window.sent.filter(m => m.type === 'setJsApiFavorite')), [{ type: 'setJsApiFavorite', key: 'common:app.util.format', favorite: true }], '즐겨찾기 저장 메시지');
+	await page.click('.jsapi-favorites .jsapi-star');
+	assert.equal(await page.$$eval('.jsapi-favorites .jsapi-row', es => es.length), 0, '즐겨찾기 해제');
+
+	// 너비 조절: 구분선을 끌어 놓으면 너비를 저장(모든 화면 공통)
+	const box = await (await page.$('.script-layout > .resizer')).boundingBox();
+	await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+	await page.mouse.down();
+	await page.mouse.move(box.x - 60, box.y + box.height / 2, { steps: 5 });
+	await page.mouse.up();
+	const width = await page.evaluate(() => window.sent.findLast(m => m.type === 'setJsApiWidth')?.width);
+	assert.ok(width > 320 && width < 400, `끌어 넓힌 너비 저장: ${width}`);
+
 	// WS API: 처음 모두 접힘, 검색하면 펼침
 	await page.evaluate(() => [...document.querySelectorAll('.jsapi-filters [role="radio"]')].find(b => b.textContent === 'WS API').click());
 	assert.deepEqual(await rows(), [], 'WS API도 처음 모두 접힘');
 	await page.click('.jsapi-search input');
 	await page.keyboard.type('setValue');
 	assert.deepEqual(await rows(), ['setValue(value)'], '검색 시 접힌 묶음 자동 펼침');
-	console.log('JS API: Script 패널·접힘·JSDoc·openModule·복사·검색 강조·상태 유지·스니펫 삽입·WS API passed');
+
+	// 즐겨찾기 순서: 손잡이에서 ↓로 바로 아래 즐겨찾기와 바꿈(팔레트 즐겨찾기와 같은 조작)
+	await page.keyboard.press('Escape');
+	await page.evaluate(() => { window.sent.length = 0; window.send({ type: 'jsApiFavorites', keys: ['ws:$p.getComponentById', 'ws:WebSquare.uiplugin.input.setValue'] }); });
+	await page.waitForFunction(() => document.querySelectorAll('.jsapi-favorites .jsapi-drag-handle').length === 2);
+	await page.focus('.jsapi-favorites .jsapi-drag-handle');
+	await page.keyboard.press('ArrowDown');
+	assert.deepEqual(await page.evaluate(() => window.sent.filter(m => m.type === 'reorderJsApiFavorites').map(m => m.keys)),
+		[['ws:WebSquare.uiplugin.input.setValue', 'ws:$p.getComponentById']], '즐겨찾기 순서 변경 메시지');
+	console.log('JS API: Script 패널·접힘·JSDoc·openModule·복사·검색 강조·상태 유지·스니펫 삽입·즐겨찾기·너비·WS API passed');
 }

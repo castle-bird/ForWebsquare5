@@ -395,6 +395,9 @@ export function extractScriptApis(api: ScriptApi | undefined): JsApiItem[] {
 	return items;
 }
 
+/** 즐겨찾기 키: 종류와 전체 이름이라 정의 파일을 옮겨도 유지된다(예: `common:com.util.isEmpty`, `ws:$p.getComponentById`) */
+export const jsApiFavoriteKey = (item: JsApiItem) => `${item.source}:${item.scope ? `${item.scope}.` : ''}${item.name}`;
+
 /** 검색 낱말: 공백으로 나눈 소문자 */
 export const searchTerms = (query: string) => query.trim().toLowerCase().split(/\s+/).filter(Boolean);
 

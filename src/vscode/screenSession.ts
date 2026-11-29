@@ -21,7 +21,7 @@ import { applyCodeEdit, applyNodeEdit, formatCode } from './documentEdit';
 import { LinkedFiles, type LinkMessage } from './links';
 import { UsedTablesStore, type TablesMessage } from './tables';
 import { saveTabOrder, tabOrder } from './linkTabs';
-import { blameOn, jsApiPanelFileOn, jsApiPanelOn, minimapOn, onBlameToggled, panelFont, saveBlame, saveJsApiPanel, saveJsApiPanelFile, saveMinimap, savePanelFont, saveAnimation, saveTabPosition, animationOn, tabPosition } from './viewSettings';
+import { blameOn, jsApiFavorites, jsApiPanelFileOn, jsApiPanelOn, jsApiWidth, minimapOn, onBlameToggled, panelFont, reorderJsApiFavorites, saveBlame, saveJsApiFavorite, saveJsApiPanel, saveJsApiPanelFile, saveJsApiWidth, saveMinimap, savePanelFont, saveAnimation, saveTabPosition, animationOn, tabPosition } from './viewSettings';
 import { linkIdOf } from '../core/links';
 import { findPaletteDef } from '../core/palette';
 import { codeTheme, saveCustomizations } from './codeTheme';
@@ -355,6 +355,8 @@ export class ScreenSession {
 		void post({ type: 'codeBlame', on: blameOn() });
 		void post({ type: 'jsApiPanel', on: jsApiPanelOn() });
 		void post({ type: 'jsApiPanelFile', on: jsApiPanelFileOn(this.document.uri.fsPath) });
+		void post({ type: 'jsApiFavorites', keys: jsApiFavorites() });
+		void post({ type: 'jsApiWidth', width: jsApiWidth() });
 		void post({ type: 'paletteFavorites', keys: paletteFavorites(this.host.globalState) });
 		void post({ type: 'codeTheme', ...codeTheme() });
 		void post({ type: 'codeOptions', ...codeOptions() });
@@ -478,6 +480,15 @@ export class ScreenSession {
 		setMinimap: msg => this.share(() => saveMinimap(msg.on), { type: 'minimap', on: msg.on }),
 		setAnimation: msg => this.share(() => saveAnimation(msg.on), { type: 'animation', on: msg.on }),
 		setJsApiPanel: msg => this.share(() => saveJsApiPanel(msg.on), { type: 'jsApiPanel', on: msg.on }),
+		setJsApiFavorite: msg => {
+			if (typeof msg.key === 'string' && typeof msg.favorite === 'boolean') { this.saveJsApiFavorites(saveJsApiFavorite(msg.key, msg.favorite)); }
+		},
+		reorderJsApiFavorites: msg => {
+			if (Array.isArray(msg.keys) && msg.keys.every(key => typeof key === 'string')) { this.saveJsApiFavorites(reorderJsApiFavorites(msg.keys)); }
+		},
+		setJsApiWidth: msg => {
+			if (Number.isFinite(msg.width) && msg.width > 0) { this.share(() => saveJsApiWidth(Math.round(msg.width)), { type: 'jsApiWidth', width: Math.round(msg.width) }); }
+		},
 		setJsApiPanelFile: msg => void saveJsApiPanelFile(this.document.uri.fsPath, typeof msg.on === 'boolean' ? msg.on : undefined),
 		navigate: msg => void vscode.commands.executeCommand(msg.back ? 'workbench.action.navigateBack' : 'workbench.action.navigateForward'),
 		editDataFields: msg => this.popupEdit(msg),
@@ -500,6 +511,14 @@ export class ScreenSession {
 		bindGrid: msg => this.nodeEdit(msg),
 		addGridPart: msg => this.nodeEdit(msg),
 	};
+
+	/** JS API 즐겨찾기 저장 후 다른 화면에 알린다. 실패하면 이 화면을 저장된 상태로 되돌린다 */
+	private saveJsApiFavorites(save: Promise<unknown>) {
+		void save.then(() => this.host.broadcast({ type: 'jsApiFavorites', keys: jsApiFavorites() }), e => {
+			void this.post({ type: 'jsApiFavorites', keys: jsApiFavorites() });
+			void vscode.window.showErrorMessage(`즐겨찾기 저장 실패: ${errorMessage(e)}`);
+		});
+	}
 
 	private savePalette(save: Promise<unknown>) {
 		void save.then(async () => {

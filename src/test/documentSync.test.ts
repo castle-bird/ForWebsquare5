@@ -116,7 +116,7 @@ suite('디자이너 편집 동기화', () => {
 			'vscode/tables': { UsedTablesStore: class { handle() { return false; } dispose() {} } },
 			'vscode/browserPreview': { BrowserPreview: class { update() {} dispose() {} } },
 			'vscode/gitBase': { onGitChange: event, blameFeed: () => ({ schedule() {}, dispose() {} }), stagedText: async () => undefined },
-			'vscode/viewSettings': { tabPosition: () => 'top', panelFont: () => 'ui', minimapOn: () => false, animationOn: () => false, blameOn: () => false, jsApiPanelOn: () => true, jsApiPanelFileOn: () => undefined, onBlameToggled: event },
+			'vscode/viewSettings': { tabPosition: () => 'top', panelFont: () => 'ui', minimapOn: () => false, animationOn: () => false, blameOn: () => false, jsApiPanelOn: () => true, jsApiPanelFileOn: () => undefined, jsApiFavorites: () => [], jsApiWidth: () => undefined, onBlameToggled: event },
 			'vscode/linkTabs': { tabOrder: () => [] },
 			'vscode/palette': { paletteFavorites: () => [] },
 			'vscode/codeTheme': { codeTheme: () => ({}) },

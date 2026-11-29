@@ -1387,13 +1387,11 @@ textarea.edit.style-value {
 .code-editor.custom-theme .cm-minimap.dragging .cm-minimap-slider { background: color-mix(in srgb, currentColor 20%, transparent); }
 .code-editor .cm-minimap-probe { position: absolute; visibility: hidden; }
 
-/* Script 탭 안 JS API 패널(ui/jsApiPane.tsx): 코드(미니맵 포함) 오른쪽 고정 너비, 열고 닫기만 */
-.script-layout { display: flex; height: 100%; min-height: 0; }
-.script-layout > .code-editor { flex: 1; min-width: 0; }
+/* Script 탭 안 JS API 패널(ui/jsApiPane.tsx): 코드(미니맵 포함) 오른쪽, 구분선을 끌어 너비 조절(모든 화면 공통으로 기억) */
+.script-layout { height: 100%; }
 .script-jsapi {
 	--panel-font-family: var(--vscode-editor-font-family, monospace);
-	flex: none; display: flex; flex-direction: column; width: 300px; max-width: 45%; min-height: 0; padding: 0 5px;
-	border-left: 1px solid var(--vscode-panel-border); background: var(--vscode-sideBar-background);
+	display: flex; flex-direction: column; box-sizing: border-box; height: 100%; padding: 0 5px; background: var(--vscode-sideBar-background);
 }
 .script-jsapi[data-panel-font="ui"] { --panel-font-family: var(--vscode-font-family, sans-serif); }
 .jsapi-pane { flex: 1; display: flex; flex-direction: column; min-height: 0; font-family: var(--panel-font-family, var(--vscode-editor-font-family, monospace)); }
@@ -1414,6 +1412,20 @@ textarea.edit.style-value {
 	font-size: 11px; font-weight: 600; color: var(--vscode-descriptionForeground); user-select: none;
 }
 .jsapi-section:first-child { margin-top: 0; }
+/* 즐겨찾기 칸: 팔레트 즐겨찾기(.palette-favorites)와 같은 제목·아래 선·손잡이(24px)·별(30px) 칸 */
+.jsapi-favorites { margin-bottom: 8px; padding-bottom: 8px; border-bottom: 1px solid var(--vscode-panel-border); font-family: var(--vscode-font-family, sans-serif); }
+.jsapi-favorites h2 { margin: 6px 8px; font-size: 12px; font-weight: 600; }
+.jsapi-favorites .jsapi-row { font-family: var(--panel-font-family, var(--vscode-editor-font-family, monospace)); }
+.jsapi-favorite-row { display: grid; grid-template-columns: 24px minmax(0, 1fr) 30px; align-items: start; }
+.jsapi-drag-handle, .jsapi-star { display: flex; align-items: center; justify-content: center; height: 24px; padding: 0; border: none; border-radius: 3px; background: none; cursor: pointer; }
+.jsapi-drag-handle { width: 24px; cursor: grab; user-select: none; touch-action: none; color: var(--vscode-descriptionForeground); }
+.jsapi-drag-handle:active { cursor: grabbing; }
+.jsapi-star { width: 30px; color: inherit; }
+.jsapi-star[aria-pressed="true"] { color: var(--vscode-charts-yellow, var(--vscode-editorWarning-foreground, var(--vscode-foreground))); }
+:is(.jsapi-drag-handle, .jsapi-star):hover { background: var(--vscode-list-hoverBackground); }
+:is(.jsapi-drag-handle, .jsapi-star):focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: -1px; }
+.jsapi-favorite-entry.drop-before { box-shadow: inset 0 2px var(--vscode-focusBorder); }
+.jsapi-favorite-entry.drop-after { box-shadow: inset 0 -2px var(--vscode-focusBorder); }
 .jsapi-section::after { content: ''; flex: 1; height: 1px; background: color-mix(in srgb, var(--vscode-panel-border) 80%, transparent); }
 .jsapi-group-row {
 	display: flex; align-items: center; gap: 5px; box-sizing: border-box; width: 100%; height: 24px; padding: 0 6px 0 4px; border: 0; border-radius: 3px;
@@ -1452,8 +1464,11 @@ textarea.edit.style-value {
 	margin-right: 5px; padding: 0 4px; border-radius: 3px;
 	font-family: var(--vscode-editor-font-family, monospace); font-size: 10px; background: color-mix(in srgb, currentColor 16%, transparent);
 }
-.jsapi-row-actions { display: none; flex: none; align-items: center; gap: 1px; height: 18px; }
-.jsapi-row:is(:hover, .selected, :focus-within) .jsapi-row-actions { display: inline-flex; }
+.jsapi-row-actions { display: inline-flex; flex: none; align-items: center; gap: 1px; height: 18px; }
+/* 동작 버튼은 마우스를 올리거나 펼친 줄에만, 즐겨찾기한 별은 늘 보인다 */
+.jsapi-row:not(:hover, .selected, :focus-within) .jsapi-act:not(.jsapi-fav.on) { display: none; }
+.jsapi-pane .jsapi-fav.on.codicon { color: var(--vscode-charts-yellow, var(--vscode-editorWarning-foreground, var(--vscode-foreground))); }
+.jsapi-scope { color: color-mix(in srgb, currentColor 55%, transparent); }
 .jsapi-pane .jsapi-act.codicon { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 18px; padding: 0; font-size: 13px; line-height: 1; color: inherit; }
 .jsapi-pane .jsapi-act.codicon:disabled { opacity: .35; cursor: default; }
 .jsapi-card {

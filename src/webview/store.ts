@@ -65,6 +65,10 @@ interface EditorState {
 	jsApiPanel: boolean;
 	/** 이 화면에서 기본값과 다르게 열고 닫은 JS API 패널 상태(화면 XML마다 기억). 없으면 기본값을 따른다 */
 	jsApiPanelFile?: boolean;
+	/** JS API 즐겨찾기(jsApiFavoriteKey, 추가한 순서, 모든 화면 공통) */
+	jsApiFavorites: string[];
+	/** Script 탭 JS API 패널 너비(px, 모든 화면 공통). 없으면 기본 너비 */
+	jsApiWidth?: number;
 	/** 편집기마다 마지막으로 받은 blame(문서 버전과 함께) */
 	blames: Partial<Record<CodeTarget, { version: number; data?: Blame }>>;
 	paletteFavorites: string[];
@@ -128,6 +132,9 @@ interface EditorState {
 	setCodeBlame: (on: boolean) => void;
 	setJsApiPanel: (on: boolean) => void;
 	setJsApiPanelFile: (open: boolean) => void;
+	toggleJsApiFavorite: (key: string) => void;
+	reorderJsApiFavorites: (keys: string[]) => void;
+	setJsApiWidth: (width: number) => void;
 	togglePaletteFavorite: (component: ComponentDef) => void;
 	reorderPaletteFavorites: (keys: string[]) => void;
 }
@@ -208,6 +215,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
 	panelFont: 'editor',
 	codeBlame: true,
 	jsApiPanel: true,
+	jsApiFavorites: [],
 	blames: {},
 	paletteFavorites: [],
 	diagnostics: {},
@@ -304,6 +312,10 @@ export const useEditorStore = create<EditorState>((set, get) => ({
 			set({ jsApiPanel: incoming.on });
 		} else if (incoming.type === 'jsApiPanelFile') {
 			set({ jsApiPanelFile: incoming.on });
+		} else if (incoming.type === 'jsApiFavorites') {
+			set({ jsApiFavorites: incoming.keys });
+		} else if (incoming.type === 'jsApiWidth') {
+			set({ jsApiWidth: incoming.width });
 		} else if (incoming.type === 'blame') {
 			set({ blames: { ...get().blames, [incoming.target]: { version: incoming.version, data: incoming.data } } });
 		}
@@ -544,6 +556,20 @@ export const useEditorStore = create<EditorState>((set, get) => ({
 		}
 		set({ jsApiPanel: on, jsApiPanelFile: undefined });
 		post({ type: 'setJsApiPanel', on });
+	},
+	toggleJsApiFavorite: (key) => {
+		const current = get().jsApiFavorites, favorite = !current.includes(key);
+		set({ jsApiFavorites: favorite ? [...current, key] : current.filter(k => k !== key) });
+		post({ type: 'setJsApiFavorite', key, favorite });
+	},
+	reorderJsApiFavorites: (keys) => {
+		set({ jsApiFavorites: keys });
+		post({ type: 'reorderJsApiFavorites', keys });
+	},
+	setJsApiWidth: (width) => {
+		if (width === get().jsApiWidth) { return; }
+		set({ jsApiWidth: width });
+		post({ type: 'setJsApiWidth', width });
 	},
 	// 이 화면에서 열고 닫기: 기본값과 같으면 기억을 지운다(브라우저 사이트별 확대와 같은 방식)
 	setJsApiPanelFile: (open) => {

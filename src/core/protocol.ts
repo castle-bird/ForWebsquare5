@@ -41,6 +41,8 @@ export type ToWebview =
 	| { type: 'browserPreview'; on: boolean } // 이 화면의 브라우저 미리보기가 열림·닫힘(열려 있는 동안 웹뷰가 화면이 바뀔 때마다 스냅샷을 보낸다)
 	| { type: 'codeBlame'; on: boolean } // 코드 편집기 Git blame 켜기·끄기(모든 화면 공통)
 	| { type: 'jsApiPanel'; on: boolean } // Script 탭 JS API 패널을 처음에 열어 둘지(모든 화면 공통 기본값). 이 화면 기억(jsApiPanelFile)이 없으면 지금 패널도 따라간다
+	| { type: 'jsApiFavorites'; keys: string[] } // JS API 즐겨찾기(jsApiFavoriteKey, 추가한 순서, 모든 화면 공통)
+	| { type: 'jsApiWidth'; width?: number } // Script 탭 JS API 패널 너비(px, 모든 화면 공통). 없으면 기본 너비
 	| { type: 'jsApiPanelFile'; on?: boolean } // 이 화면 XML에서 마지막으로 열고 닫은 JS API 패널 상태(기본값과 다를 때만). 없으면 기본값
 	| { type: 'blame'; target: CodeTarget; version: number; data?: Blame } // 그 문서 버전의 줄별 blame. 없으면 표시 안 함(Git 밖 등)
 	| { type: 'linkTabs'; tabs: LinkTab[]; exts: string[]; select?: string } // select: 이 탭으로 넘어간다(방금 추가한 탭). exts: 연결할 수 있는 확장자
@@ -218,7 +220,10 @@ export type ToExtension =
 	| ({ type: 'updateBrowserPreview' } & Pick<BrowserPage, 'html'> & Partial<BrowserPage>) // 미리보기가 열려 있는 동안 화면이 바뀌면 새 스냅샷을 보낸다. CSS가 그대로면 css·imports를 뺀다
 	| { type: 'setCodeBlame'; on: boolean }
 	| { type: 'setJsApiPanel'; on: boolean }
-	| { type: 'setJsApiPanelFile'; on?: boolean } // 이 화면의 JS API 패널 기억. 없으면 지운다
+	| { type: 'setJsApiPanelFile'; on?: boolean }
+	| { type: 'setJsApiFavorite'; key: string; favorite: boolean }
+	| { type: 'reorderJsApiFavorites'; keys: string[] }
+	| { type: 'setJsApiWidth'; width: number } // 이 화면의 JS API 패널 기억. 없으면 지운다
 	| { type: 'navigate'; back: boolean } // 마우스 뒤로·앞으로 버튼: VS Code 이동 기록(Go Back·Go Forward). 웹뷰 위에서 누른 버튼은 VS Code에 안 가서 넘겨준다
 	| { type: 'loadUsedTables' }
 	| { type: 'saveUsedTables'; data: UsedTables }
