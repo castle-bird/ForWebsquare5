@@ -626,6 +626,8 @@ const changeGutter = gutter({
 			if (!changedRanges(view.state).some(r => lineNo >= r.from && lineNo <= r.to)) { return false; }
 			event.preventDefault();
 			togglePeekAtLine(view, lineNo);
+			// 기본 동작을 막아 포커스가 옮겨지지 않으므로 직접 옮긴다: 다른 칸(JS API 검색 등)에 있던 포커스로는 Esc 닫기가 안 된다
+			view.focus();
 			return true;
 		},
 	},

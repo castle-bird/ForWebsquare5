@@ -62,6 +62,8 @@ export default async function ({ clickTab, page, reset, javaText }) {
 	await page.waitForFunction(() => document.querySelectorAll('.tab-body:not([hidden]) .cm-change-ruler .cm-change-mark').length === 1, {timeout: 3000});
 	assert.deepEqual(await marks(), { gutter: ['3:modified'], ruler: ['modified'] });
 	// Git 변경 막대 클릭 → VS Code Peek Diff 열기 · Esc 닫기 · 청크 되돌리기 · 여러 청크 이동
+	// 포커스가 다른 입력칸에 있어도 막대를 누르면 편집기로 옮겨 Esc가 듣는다(탭 전환 뒤 늦게 오는 포커스에 기대지 않음)
+	await page.focus('.right-panel-bottom input');
 	await page.click('.tab-body:not([hidden]) .cm-changes-gutter .cm-change-modified');
 	await page.waitForSelector('.tab-body:not([hidden]) .cm-git-peek', { timeout: 3000 });
 	assert.ok((await page.$eval('.tab-body:not([hidden]) .cm-git-peek .cm-git-peek-del .cm-git-peek-code', e => e.textContent)).includes('x()'), '원본 줄 표시');
