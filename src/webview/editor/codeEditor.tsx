@@ -5,7 +5,7 @@ import { search } from '@codemirror/search';
 import { ChangeSet, Compartment, EditorSelection, EditorState, Prec, Transaction, countColumn, type Extension, type Text } from '@codemirror/state';
 import { hoverTooltip, keymap, scrollPastEnd, type Command, type Tooltip } from '@codemirror/view';
 import { indentLess, indentMore, redo } from '@codemirror/commands';
-import { acceptCompletion, autocompletion, type CompletionSource } from '@codemirror/autocomplete';
+import { acceptCompletion, autocompletion, snippet, type CompletionSource } from '@codemirror/autocomplete';
 import { getIndentUnit, indentUnit, type LanguageSupport } from '@codemirror/language';
 import { diff } from '@codemirror/merge';
 import type { CodeChange, CodeTarget, SignatureInfo, ToExtension, ToWebview } from '../../core/protocol';
@@ -107,6 +107,8 @@ const completion = autocompletion({
 
 export interface CodeEditorHandle {
 	appendAndFocus(text: string, cursorOffset: number): void;
+	/** 현재 커서(선택) 위치에 글자를 넣고 포커스한다. template(CodeMirror 스니펫)이 있으면 그것으로 넣어 자리를 Tab으로 옮겨 다닌다. 읽기 전용이거나 편집기가 없으면 false */
+	insertAtCursor(text: string, template?: string): boolean;
 	/** 이 편집기 글자(줄바꿈은 \n)에서 찾은 범위를 골라 보인다. 원문 위치를 넘기면 CRLF 파일에서 줄 수만큼 밀린다 */
 	focusFound(find: (text: string) => { from: number; to: number } | undefined): void;
 }
@@ -431,6 +433,21 @@ export const CodeEditor = forwardRef<CodeEditorHandle, {
 			const pos = end + cursorOffset;
 			editor.dispatch({ changes: { from: end, insert: text }, selection: { anchor: pos }, effects: EditorView.scrollIntoView(pos, { y: 'center' }) });
 			editor.focus();
+		},
+		insertAtCursor(text, template) {
+			const editor = view.current;
+			if (!editor || editor.state.readOnly) {
+				return false;
+			}
+			const { from, to } = editor.state.selection.main;
+			if (template) {
+				snippet(template)(editor, null, from, to);
+			} else {
+				editor.dispatch({ changes: { from, to, insert: text }, selection: { anchor: from + text.length } });
+			}
+			editor.dispatch({ effects: EditorView.scrollIntoView(editor.state.selection.main.head, { y: 'center' }) });
+			editor.focus();
+			return true;
 		},
 		focusFound(find) {
 			const editor = view.current;

@@ -21,7 +21,7 @@ import { applyCodeEdit, applyNodeEdit, formatCode } from './documentEdit';
 import { LinkedFiles, type LinkMessage } from './links';
 import { UsedTablesStore, type TablesMessage } from './tables';
 import { saveTabOrder, tabOrder } from './linkTabs';
-import { blameOn, minimapOn, onBlameToggled, panelFont, saveBlame, saveMinimap, savePanelFont, saveAnimation, saveTabPosition, animationOn, tabPosition } from './viewSettings';
+import { blameOn, jsApiPanelFileOn, jsApiPanelOn, minimapOn, onBlameToggled, panelFont, saveBlame, saveJsApiPanel, saveJsApiPanelFile, saveMinimap, savePanelFont, saveAnimation, saveTabPosition, animationOn, tabPosition } from './viewSettings';
 import { linkIdOf } from '../core/links';
 import { findPaletteDef } from '../core/palette';
 import { codeTheme, saveCustomizations } from './codeTheme';
@@ -353,6 +353,8 @@ export class ScreenSession {
 		void post({ type: 'minimap', on: minimapOn() });
 		void post({ type: 'animation', on: animationOn() });
 		void post({ type: 'codeBlame', on: blameOn() });
+		void post({ type: 'jsApiPanel', on: jsApiPanelOn() });
+		void post({ type: 'jsApiPanelFile', on: jsApiPanelFileOn(this.document.uri.fsPath) });
 		void post({ type: 'paletteFavorites', keys: paletteFavorites(this.host.globalState) });
 		void post({ type: 'codeTheme', ...codeTheme() });
 		void post({ type: 'codeOptions', ...codeOptions() });
@@ -475,6 +477,8 @@ export class ScreenSession {
 		},
 		setMinimap: msg => this.share(() => saveMinimap(msg.on), { type: 'minimap', on: msg.on }),
 		setAnimation: msg => this.share(() => saveAnimation(msg.on), { type: 'animation', on: msg.on }),
+		setJsApiPanel: msg => this.share(() => saveJsApiPanel(msg.on), { type: 'jsApiPanel', on: msg.on }),
+		setJsApiPanelFile: msg => void saveJsApiPanelFile(this.document.uri.fsPath, typeof msg.on === 'boolean' ? msg.on : undefined),
 		navigate: msg => void vscode.commands.executeCommand(msg.back ? 'workbench.action.navigateBack' : 'workbench.action.navigateForward'),
 		editDataFields: msg => this.popupEdit(msg),
 		addSubmission: msg => this.popupEdit(msg),

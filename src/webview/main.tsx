@@ -31,6 +31,7 @@ import { useLinkTabs } from './ui/linkedFile';
 import { FIXED_TABS, linkTarget } from '../core/links';
 import { useFold } from './ui/tree';
 import { TreePane } from './ui/treePane';
+import { JsApiPane, useJsApiView } from './ui/jsApiPane';
 import { useEventHandler } from './eventHandler';
 import { useComponentShortcuts } from './componentShortcuts';
 import { canMerge, canUnmerge, gridOfCells, post, targets, useEditorStore } from './store';
@@ -100,13 +101,18 @@ function App() {
 	const events = api?.events;
 	const [activeTab, setActiveTab] = useState('Design');
 	const [paletteOpen, setPaletteOpen] = useState(false);
+	/** Script 탭 안 오른쪽(미니맵과 우측 패널 사이) JS API 패널. 화면 XML마다 열고 닫은 상태를 기억하고, 기억이 없으면 설정(기본 열림)을 따른다. 닫아도 검색어·접힘은 jsApiView에 남는다 */
+	const jsApiDefault = useEditorStore(s => s.jsApiPanel);
+	const jsApiOpen = useEditorStore(s => s.jsApiPanelFile) ?? jsApiDefault;
+	const setJsApiOpen = useEditorStore(s => s.setJsApiPanelFile);
+	const jsApiView = useJsApiView();
 	const rightPanel = usePanelRef();
 	const rightTopPanel = usePanelRef();
 	const rightBottomPanel = usePanelRef();
 	const [rightOpen, setRightOpen] = useState(true);
 	/** 우측 상·하 패널 최대화 상태: split(분할) · top(상단 최대화, 하단 헤더만) · bottom(하단 최대화, 상단 헤더만) */
 	const [rightSplit, setRightSplit] = useState<'split' | 'top' | 'bottom'>('split');
-	const savedTopPct = useRef(55);
+	const savedTopPct = useRef(50);
 	const syncRightSplit = () => {
 		const top = rightTopPanel.current, bottom = rightBottomPanel.current;
 		if (!top || !bottom) { return; }
@@ -356,7 +362,8 @@ function App() {
 						onClick={() => { if (rightPanel.current?.isCollapsed()) { rightPanel.current.expand(); } else { rightPanel.current?.collapse(); } }} /></>} start={<><button className={`tab-palette codicon codicon-layout-sidebar-left${paletteOpen ? ' active' : ''}`}
 						title={paletteOpen ? '팔레트 접기' : '팔레트 펼치기'} aria-label="팔레트" aria-expanded={paletteOpen} draggable={false} disabled={shownTab !== 'Design'} onClick={() => setPaletteOpen(open => !open)} />
 						<button draggable={false} className={`tab-move codicon codicon-arrow-${otherSide === 'top' ? 'up' : 'down'}`}
-						title={`탭을 ${otherSide === 'top' ? '위' : '아래'}로`} aria-label={`탭을 ${otherSide === 'top' ? '위' : '아래'}로`} onClick={() => setTabPosition(otherSide)} /></>} beforePinned={<><button className="tab-grid-create codicon codicon-table" title="그리드 만들기" aria-label="그리드 만들기" disabled={shownTab !== 'Design' || !body || !doc} onClick={() => {
+						title={`탭을 ${otherSide === 'top' ? '위' : '아래'}로`} aria-label={`탭을 ${otherSide === 'top' ? '위' : '아래'}로`} onClick={() => setTabPosition(otherSide)} /></>} beforePinned={<><button className={`tab-jsapi codicon codicon-symbol-method${jsApiOpen ? ' active' : ''}`}
+							title={jsApiOpen ? 'JS API 접기' : 'JS API 펼치기 (공통 JS·WebSquare API)'} aria-label="JS API" aria-expanded={jsApiOpen} draggable={false} disabled={shownTab !== 'Script' || !doc} onClick={() => setJsApiOpen(!jsApiOpen)} /><button className="tab-grid-create codicon codicon-table" title="그리드 만들기" aria-label="그리드 만들기" disabled={shownTab !== 'Design' || !body || !doc} onClick={() => {
 								const target = root && insertTarget(root, selected === undefined ? undefined : pathTo(root, selected));
 								if (target && doc) { setGridCreate({ target, version: doc.version }); }
 							}} /><button className="tab-run codicon codicon-play" title="현재 화면 브라우저로 보기" aria-label="현재 화면 브라우저로 보기" draggable={false} disabled={shownTab !== 'Design' || !body}
@@ -381,8 +388,14 @@ function App() {
 								onHistory={rows => post({ type: 'editHistory', version: doc.version, index: head.index, rows })} />
 							: doc ? <EmptyState kind="warning">head가 없는 화면입니다.</EmptyState> : LOADING,
 						[ERD_TAB]: <Suspense fallback={LOADING}><UsedTablesPane root={root} /></Suspense>,
-						Script: doc ? <CodeEditor ref={scriptRef} target="script" lang={scriptLanguage} complete={jsTools.complete} hover={jsTools.hover} definition={jsTools.definition} signature={jsTools.signature} lint="js" text={doc.script.text} version={doc.version}
-							readOnly={!!doc.script.note} notes={[api?.error, modules?.error, doc.script.note]} post={post} /> : LOADING,
+						Script: doc ? <div className="script-layout">
+							<CodeEditor ref={scriptRef} target="script" lang={scriptLanguage} complete={jsTools.complete} hover={jsTools.hover} definition={jsTools.definition} signature={jsTools.signature} lint="js" text={doc.script.text} version={doc.version}
+								readOnly={!!doc.script.note} notes={[api?.error, modules?.error, doc.script.note]} post={post} />
+							{jsApiOpen && <aside className="script-jsapi" data-panel-font={panelFont} aria-label="JS API">
+								<JsApiPane view={jsApiView} canInsert={!doc.script.note} onClose={() => setJsApiOpen(false)}
+									onInsertScript={(text, snippet) => scriptRef.current?.insertAtCursor(text, snippet)} />
+							</aside>}
+						</div> : LOADING,
 						Source: doc ? <CodeEditor target="source" lang={XML} complete={xmlComplete} hover={xmlHoverSource} lint="xml" text={doc.text} version={doc.version} post={post} /> : LOADING,
 						...linkTabs.items,
 					}} />
@@ -392,13 +405,13 @@ function App() {
 			<Panel id="right-panel" className="right-panel" panelRef={rightPanel} defaultSize={320} minSize={220} collapsible collapsedSize={0} onResize={size => setRightOpen(size.asPercentage > 0)}>
 				<div className="right-panel-content" data-panel-font={panelFont} inert={!rightOpen}>
 				<Group orientation="vertical">
-					<Panel className="right-panel-top" panelRef={rightTopPanel} defaultSize="55%" minSize={120} collapsible collapsedSize={34} onResize={syncRightSplit}>
+					<Panel className="right-panel-top" panelRef={rightTopPanel} defaultSize="50%" minSize={120} collapsible collapsedSize={34} onResize={syncRightSplit}>
 						<PropertyPane node={node} def={node && defOf(node, defs?.defs)} choices={cellIds || classNames.length ? { ...cellIds && { id: cellIds }, ...classNames.length && { class: classNames } } : undefined} warning={defs?.error} designVisible={shownTab === 'Design'}
 							maximized={rightSplit === 'top'} collapsed={rightSplit === 'bottom'} onToggleMaximize={() => toggleRightMax('top')} onPickImage={openImagePicker}
 							onEdit={editSelected} onScript={eventName => node && openEventHandler(node, eventName)} />
 					</Panel>
 					<Separator className="resizer right-panel-split" />
-					<Panel className="right-panel-bottom" panelRef={rightBottomPanel} defaultSize="45%" minSize={120} collapsible collapsedSize={34} onResize={syncRightSplit}>
+					<Panel className="right-panel-bottom" panelRef={rightBottomPanel} defaultSize="50%" minSize={120} collapsible collapsedSize={34} onResize={syncRightSplit}>
 						<TreePane body={body} dataRoots={dataRoots} model={model} dataCollection={dataCollection} outline={outline} data={data}
 							maximized={rightSplit === 'bottom'} collapsed={rightSplit === 'top'} onToggleMaximize={() => toggleRightMax('bottom')}
 							onOutlineContext={outlineContext} onDataContext={dataContext} onOpenEditor={openEditor} onOpenDataEditor={openDataEditor} />
@@ -469,6 +482,8 @@ function App() {
 				<span className="menu-label"><span className={`codicon codicon-${animationOn ? 'check' : 'blank'}`} />애니메이션</span></button>
 			<button role="menuitemcheckbox" aria-checked={blameOn} onClick={() => { setSettingsMenu(undefined); useEditorStore.getState().setCodeBlame(!blameOn); }}>
 				<span className="menu-label"><span className={`codicon codicon-${blameOn ? 'check' : 'blank'}`} />코드 Git blame</span></button>
+			<button role="menuitemcheckbox" aria-checked={jsApiDefault} title="Script 탭에서 JS API 패널을 처음부터 열어 둡니다. 화면마다 열고 닫은 상태는 따로 기억합니다" onClick={() => { setSettingsMenu(undefined); useEditorStore.getState().setJsApiPanel(!jsApiDefault); }}>
+				<span className="menu-label"><span className={`codicon codicon-${jsApiDefault ? 'check' : 'blank'}`} />JS API 패널</span></button>
 			<div className="menu-separator" role="separator" />
 			{/* 안내만 하는 줄(누를 수 없음): 코드 탭 단축키(포맷은 VS Code 기본 Shift+Alt+F와 겹치지 않게 IntelliJ 키) */}
 			<div className="menu-hint">Format: Ctrl+Alt+L</div>

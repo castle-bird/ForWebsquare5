@@ -1,4 +1,4 @@
-// 모든 화면 공통 보기 설정(globalState): 탭 줄 위치·우측 패널 글꼴·코드 미니맵·애니메이션·Git blame. 탭 목록·순서는 linkTabs.ts
+// 모든 화면 공통 보기 설정(globalState): 탭 줄 위치·우측 패널 글꼴·코드 미니맵·애니메이션·Git blame·JS API 패널. 탭 목록·순서는 linkTabs.ts
 import * as vscode from 'vscode';
 import type { PanelFont, TabPosition } from '../core/protocol';
 
@@ -7,14 +7,18 @@ const PANEL_FONT = 'for-websquare5.panelFont';
 const MINIMAP = 'for-websquare5.minimap';
 const BLAME = 'for-websquare5.codeBlame';
 const ANIMATION = 'for-websquare5.animation';
+const JS_API_PANEL = 'for-websquare5.jsApiPanel';
+const JS_API_PANEL_FILES = 'for-websquare5.jsApiPanelFiles';
 
 let globalState: vscode.Memento;
+let workspaceState: vscode.Memento;
 const blameToggled = new vscode.EventEmitter<boolean>();
 /** Git blame을 켜고 끔(모든 화면이 켜지면 다시 구해 보낸다) */
 export const onBlameToggled = blameToggled.event;
 
 export function registerViewSettings(context: vscode.ExtensionContext): void {
 	globalState = context.globalState;
+	workspaceState = context.workspaceState;
 	context.subscriptions.push(blameToggled);
 }
 
@@ -30,6 +34,17 @@ export const saveMinimap = (on: boolean) => globalState.update(MINIMAP, on);
 /** 애니메이션(탭 배경 이동·메뉴·팝업 열림). 모든 화면 공통, 기본 켬 */
 export const animationOn = () => globalState.get<boolean>(ANIMATION) ?? true;
 export const saveAnimation = (on: boolean) => globalState.update(ANIMATION, on);
+/** Script 탭 JS API 패널을 처음에 열어 둠. 모든 화면 공통, 기본 켬 */
+export const jsApiPanelOn = () => globalState.get<boolean>(JS_API_PANEL) ?? true;
+export const saveJsApiPanel = (on: boolean) => globalState.update(JS_API_PANEL, on);
+/** 화면 XML(fsPath)마다 기억한 JS API 패널 열림(작업 폴더별 workspaceState). 기본 설정과 다를 때만 남아 있고, 없으면 undefined */
+export const jsApiPanelFileOn = (file: string) => workspaceState.get<Record<string, boolean>>(JS_API_PANEL_FILES)?.[file];
+/** on이 undefined면 그 화면 기억을 지워 기본 설정을 따르게 한다 */
+export function saveJsApiPanelFile(file: string, on: boolean | undefined) {
+	const saved = { ...workspaceState.get<Record<string, boolean>>(JS_API_PANEL_FILES) };
+	if (on === undefined) { delete saved[file]; } else { saved[file] = on; }
+	return workspaceState.update(JS_API_PANEL_FILES, saved);
+}
 /** 코드 편집기 커서 줄 끝 Git blame. 모든 화면 공통, 기본 켬. 끄면 git blame을 돌리지 않는다 */
 export const blameOn = () => globalState.get<boolean>(BLAME) ?? true;
 export async function saveBlame(on: boolean): Promise<void> {

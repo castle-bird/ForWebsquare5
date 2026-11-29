@@ -40,6 +40,8 @@ export type ToWebview =
 	| { type: 'animation'; on: boolean } // 애니메이션(탭 배경 이동·메뉴·팝업 열림) 켜기·끄기(모든 화면 공통)
 	| { type: 'browserPreview'; on: boolean } // 이 화면의 브라우저 미리보기가 열림·닫힘(열려 있는 동안 웹뷰가 화면이 바뀔 때마다 스냅샷을 보낸다)
 	| { type: 'codeBlame'; on: boolean } // 코드 편집기 Git blame 켜기·끄기(모든 화면 공통)
+	| { type: 'jsApiPanel'; on: boolean } // Script 탭 JS API 패널을 처음에 열어 둘지(모든 화면 공통 기본값). 이 화면 기억(jsApiPanelFile)이 없으면 지금 패널도 따라간다
+	| { type: 'jsApiPanelFile'; on?: boolean } // 이 화면 XML에서 마지막으로 열고 닫은 JS API 패널 상태(기본값과 다를 때만). 없으면 기본값
 	| { type: 'blame'; target: CodeTarget; version: number; data?: Blame } // 그 문서 버전의 줄별 blame. 없으면 표시 안 함(Git 밖 등)
 	| { type: 'linkTabs'; tabs: LinkTab[]; exts: string[]; select?: string } // select: 이 탭으로 넘어간다(방금 추가한 탭). exts: 연결할 수 있는 확장자
 	| { type: 'xmlSchema'; kind: string; elements?: XmlElementSpec[]; source?: string } // 연결한 XML의 DTD 스키마(없으면 기본 MyBatis 목록)
@@ -215,6 +217,8 @@ export type ToExtension =
 	| ({ type: 'openInBrowser' } & BrowserPage) // 현재 Design 캔버스 스냅샷을 로컬 미리보기 서버로 내보내 브라우저로 연다
 	| ({ type: 'updateBrowserPreview' } & Pick<BrowserPage, 'html'> & Partial<BrowserPage>) // 미리보기가 열려 있는 동안 화면이 바뀌면 새 스냅샷을 보낸다. CSS가 그대로면 css·imports를 뺀다
 	| { type: 'setCodeBlame'; on: boolean }
+	| { type: 'setJsApiPanel'; on: boolean }
+	| { type: 'setJsApiPanelFile'; on?: boolean } // 이 화면의 JS API 패널 기억. 없으면 지운다
 	| { type: 'navigate'; back: boolean } // 마우스 뒤로·앞으로 버튼: VS Code 이동 기록(Go Back·Go Forward). 웹뷰 위에서 누른 버튼은 VS Code에 안 가서 넘겨준다
 	| { type: 'loadUsedTables' }
 	| { type: 'saveUsedTables'; data: UsedTables }

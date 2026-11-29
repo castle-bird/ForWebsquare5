@@ -61,6 +61,10 @@ interface EditorState {
 	panelFont: PanelFont;
 	/** 코드 편집기 커서 줄 끝 Git blame(모든 화면 공통) */
 	codeBlame: boolean;
+	/** Script 탭 JS API 패널을 처음에 열어 둠(모든 화면 공통 기본값) */
+	jsApiPanel: boolean;
+	/** 이 화면에서 기본값과 다르게 열고 닫은 JS API 패널 상태(화면 XML마다 기억). 없으면 기본값을 따른다 */
+	jsApiPanelFile?: boolean;
 	/** 편집기마다 마지막으로 받은 blame(문서 버전과 함께) */
 	blames: Partial<Record<CodeTarget, { version: number; data?: Blame }>>;
 	paletteFavorites: string[];
@@ -122,6 +126,8 @@ interface EditorState {
 	setAnimation: (on: boolean) => void;
 	setPanelFont: (font: PanelFont) => void;
 	setCodeBlame: (on: boolean) => void;
+	setJsApiPanel: (on: boolean) => void;
+	setJsApiPanelFile: (open: boolean) => void;
 	togglePaletteFavorite: (component: ComponentDef) => void;
 	reorderPaletteFavorites: (keys: string[]) => void;
 }
@@ -201,6 +207,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
 	browserPreview: false,
 	panelFont: 'editor',
 	codeBlame: true,
+	jsApiPanel: true,
 	blames: {},
 	paletteFavorites: [],
 	diagnostics: {},
@@ -293,6 +300,10 @@ export const useEditorStore = create<EditorState>((set, get) => ({
 			set({ browserPreview: incoming.on });
 		} else if (incoming.type === 'codeBlame') {
 			set({ codeBlame: incoming.on });
+		} else if (incoming.type === 'jsApiPanel') {
+			set({ jsApiPanel: incoming.on });
+		} else if (incoming.type === 'jsApiPanelFile') {
+			set({ jsApiPanelFile: incoming.on });
 		} else if (incoming.type === 'blame') {
 			set({ blames: { ...get().blames, [incoming.target]: { version: incoming.version, data: incoming.data } } });
 		}
@@ -525,6 +536,20 @@ export const useEditorStore = create<EditorState>((set, get) => ({
 	setCodeBlame: (on) => {
 		set({ codeBlame: on });
 		post({ type: 'setCodeBlame', on });
+	},
+	// 메뉴에서 기본값을 바꾸면 지금 화면은 기억을 지우고 바로 따른다(다른 화면은 기억이 없을 때만 따른다)
+	setJsApiPanel: (on) => {
+		if (get().jsApiPanelFile !== undefined) {
+			post({ type: 'setJsApiPanelFile' });
+		}
+		set({ jsApiPanel: on, jsApiPanelFile: undefined });
+		post({ type: 'setJsApiPanel', on });
+	},
+	// 이 화면에서 열고 닫기: 기본값과 같으면 기억을 지운다(브라우저 사이트별 확대와 같은 방식)
+	setJsApiPanelFile: (open) => {
+		const on = open === get().jsApiPanel ? undefined : open;
+		set({ jsApiPanelFile: on });
+		post({ type: 'setJsApiPanelFile', ...on !== undefined && { on } });
 	},
 }));
 
