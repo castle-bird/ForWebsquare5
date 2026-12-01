@@ -1,5 +1,10 @@
 # 변경 내역
 
+## 1.25.0 (2026-12-01)
+
+- `websquare/config.xml`의 기본 스킨 CSS를 `websquare/_websquare_/skin`에 없으면 `websquare/skin`에서도 찾습니다. 기본 스킨을 `websquare/skin`에 둔 프로젝트도 Design 탭에 스킨이 적용됩니다
+- 설정 `for-websquare5.skinPath`를 추가했습니다. 기본 스킨을 다른 폴더에 두었다면 웹 루트 기준 폴더(예: `common/skin`)를 지정하세요. 저장하면 열린 화면에 바로 적용됩니다
+
 ## 1.24.2 (2026-11-29)
 
 - `Property`·`Event`·`Outline`·`Data` 탭을 스크롤할 때 위쪽 검색칸이 살짝 위로 밀려 올라가던 문제를 고쳤습니다. 검색칸이 처음 자리에 그대로 고정됩니다

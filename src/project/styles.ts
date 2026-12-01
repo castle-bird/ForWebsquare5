@@ -16,20 +16,35 @@ async function stylesheetConfig(webRoot: string) {
 	return attrs?.enable === 'false' ? undefined : attrs;
 }
 
-const skinFile = (root: string, value: string) => fromWebPath(root, '_websquare_/skin/' + value, ENGINE_PAGE);
+/**
+ * 기본 스킨 CSS 파일 후보(앞이 우선). skinPath(설정 for-websquare5.skinPath, 웹 루트 기준 폴더)를 지정하면 그것만,
+ * 비면 `websquare/_websquare_/skin` → `websquare/skin`
+ */
+const skinFiles = (root: string, value: string, skinPath = '') => {
+	const folder = skinPath.split(/[\\/]/).filter(Boolean).join('/');
+	return folder ? [fromWebPath(root, `${folder}/${value}`, '/')] : ['_websquare_/skin/', 'skin/'].map(dir => fromWebPath(root, dir + value, ENGINE_PAGE));
+};
 const isFile = (file: string) => stat(file).then(info => info.isFile(), () => false);
+async function firstFile(files: string[]): Promise<string | undefined> {
+	for (const file of files) {
+		if (await isFile(file)) {
+			return file;
+		}
+	}
+	return undefined;
+}
 
-/** 웹 루트에 기본 스킨이 없으면 요청한 CSS가 있는 설치본 엔진을 최신순으로 찾는다. */
-export async function findEngineRoot(installRoot: string, webRoot: string): Promise<string | undefined> {
+/** 웹 루트에 기본 스킨이 없으면 요청한 CSS가 있는 설치본 엔진을 최신순으로 찾는다(엔진은 skinPath 없이 기본 위치). */
+export async function findEngineRoot(installRoot: string, webRoot: string, skinPath?: string): Promise<string | undefined> {
 	const skin = (await stylesheetConfig(webRoot))?.value;
-	if (!skin || await isFile(skinFile(webRoot, skin))) {
+	if (!skin || await firstFile(skinFiles(webRoot, skin, skinPath))) {
 		return undefined;
 	}
 	const plugins = path.join(installRoot, 'plugins');
 	const names = (await readdir(plugins).catch(() => [] as string[])).filter(n => n.startsWith('com.inswave.websquare.webapp.engine_')).sort(numeric);
 	for (const name of names.reverse()) {
 		const root = path.join(plugins, name);
-		if (await isFile(skinFile(root, skin))) {
+		if (await firstFile(skinFiles(root, skin))) {
 			return root;
 		}
 	}
@@ -37,18 +52,17 @@ export async function findEngineRoot(installRoot: string, webRoot: string): Prom
 }
 
 /** 화면에 적용할 CSS 파일과 그 파일의 웹 루트(CSS url() 기준). 기본 스킨이 웹 루트에 없으면 engineRoot(설치본 엔진)에서 */
-export async function stylesheetFiles(webRoot: string, screenFile: string, screenText: string, engineRoot?: string): Promise<{ file: string; root: string }[]> {
+export async function stylesheetFiles(webRoot: string, screenFile: string, screenText: string, engineRoot?: string, skinPath?: string): Promise<{ file: string; root: string }[]> {
 	const config = await stylesheetConfig(webRoot);
 	const hrefs = (config?.earlyImportList ?? '').split(',').map(s => s.trim()).filter(Boolean);
 	let skin: { file: string; root: string } | undefined;
 	if (config?.value) {
-		const file = skinFile(webRoot, config.value);
-		skin = { file, root: webRoot };
-		if (engineRoot && !await isFile(file)) {
-			const fallback = skinFile(engineRoot, config.value);
-			if (await isFile(fallback)) {
-				skin = { file: fallback, root: engineRoot };
-			}
+		const files = skinFiles(webRoot, config.value, skinPath);
+		const local = await firstFile(files);
+		skin = { file: local ?? files[0], root: webRoot };
+		const fallback = !local && engineRoot ? await firstFile(skinFiles(engineRoot, config.value)) : undefined;
+		if (fallback && engineRoot) {
+			skin = { file: fallback, root: engineRoot };
 		}
 	}
 	for (const href of stylesheetHrefs(screenText)) {

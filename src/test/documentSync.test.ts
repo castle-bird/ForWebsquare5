@@ -174,6 +174,7 @@ suite('디자이너 편집 동기화', () => {
 						onDidDelete: event,
 					}),
 					onDidChangeConfiguration: event,
+					getConfiguration: () => ({ get: () => undefined }),
 					onDidChangeTextDocument: (fn: typeof onDocChange) => { onDocChange = fn; return disposable; },
 					onDidSaveTextDocument: (fn: typeof onSave) => { onSave = fn; return disposable; },
 				},

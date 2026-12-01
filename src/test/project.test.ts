@@ -286,6 +286,17 @@ suite('Engine modules', () => {
 			fs.writeFileSync(skin(webRoot), '');
 			assert.strictEqual(await findEngineRoot(install, webRoot), undefined);
 			assert.deepStrictEqual((await stylesheetFiles(webRoot, screen, '', newer))[0], { file: skin(webRoot), root: webRoot });
+			// skinPath: 웹 루트 기준 폴더(컨텍스트 경로를 떼지 않음), 거기 없으면 엔진 기본 위치
+			const custom = path.join(webRoot, 'websquare', 'skin', 'stylesheet_ext.css');
+			assert.strictEqual(await findEngineRoot(install, webRoot, '\\websquare\\skin\\'), newer);
+			fs.mkdirSync(path.dirname(custom), { recursive: true });
+			fs.writeFileSync(custom, '');
+			assert.strictEqual(await findEngineRoot(install, webRoot, '/websquare/skin'), undefined);
+			assert.deepStrictEqual((await stylesheetFiles(webRoot, screen, '', newer, 'websquare/skin'))[0], { file: custom, root: webRoot });
+			// 설정이 없어도 _websquare_/skin에 없으면 websquare/skin
+			fs.rmSync(skin(webRoot));
+			assert.strictEqual(await findEngineRoot(install, webRoot), undefined);
+			assert.deepStrictEqual((await stylesheetFiles(webRoot, screen, '', newer))[0], { file: custom, root: webRoot });
 		} finally {
 			useContextPaths(() => []);
 		}

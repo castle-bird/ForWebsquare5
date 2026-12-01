@@ -164,6 +164,8 @@ export class ScreenSession {
 						void this.modules.then(this.post);
 					}
 					void this.sendDocument();
+				} else if (e.affectsConfiguration('for-websquare5.skinPath', document.uri)) {
+					this.reloadStyles();
 				}
 			}),
 			// 설정 없이 설치 폴더를 자동으로 찾았거나 기억한 위치가 바뀌면: 정의·API를 다시 읽고 변환기를 미리 띄운다

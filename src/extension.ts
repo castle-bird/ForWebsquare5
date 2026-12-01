@@ -89,7 +89,8 @@ class DesignerProvider implements vscode.CustomTextEditorProvider {
 		// 웹 루트에 기본 스킨이 없으면 설치본 엔진에서 읽는다. 웹뷰 허용 폴더는 나중에 바꾸면 웹뷰가 다시 그려지므로 열 때 정한다(이미 고른 설치본만, 자동 탐색은 기다리지 않음)
 		// 컨텍스트 경로 자동 감지는 화면 리소스(CSS·이미지·프레임) 주소를 풀기 전에 끝낸다
 		const [install] = await Promise.all([resolvePath('eclipseInstallPath', document.uri, webRoot).catch(() => undefined), detectContexts(webRoot)]);
-		const engineRoot = install && await findEngineRoot(install, webRoot).catch(() => undefined);
+		const skinPath = vscode.workspace.getConfiguration('for-websquare5', document.uri).get<string>('skinPath');
+		const engineRoot = install && await findEngineRoot(install, webRoot, skinPath).catch(() => undefined);
 		panel.webview.options = { enableScripts: true, localResourceRoots: [dist, vscode.Uri.file(webRoot), ...engineRoot ? [vscode.Uri.file(engineRoot)] : []] };
 		panel.webview.html = html(panel.webview, dist);
 		new ScreenSession(document, panel, webRoot, {
