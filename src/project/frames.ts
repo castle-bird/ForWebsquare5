@@ -1,7 +1,9 @@
 import { readFile, stat } from 'node:fs/promises';
 import * as path from 'node:path';
-import { defOf, kid, parseXml, type XmlNode } from '../core/xmlModel';
+import { DomUtils } from 'htmlparser2';
+import { defOf, isWs, kid, localName, parseXml, WEBSQUARE_NS, type XmlNode } from '../core/xmlModel';
 import { annotate, type ComponentDef } from './components';
+import { readWebConfig } from './config';
 import { decodeXml } from './encoding';
 import { ENGINE_PAGE } from '../core/webPath';
 import { exists, fromWebPath, webPath } from './paths';
@@ -37,19 +39,55 @@ async function readScreen(file: string): Promise<string> {
 	return text;
 }
 
-export async function attachFrames(root: XmlNode, file: string, webRoot: string | undefined, defs: ComponentDef[], udcs: ReadonlySet<string> = new Set(), stack: string[] = [file]): Promise<void> {
-	const frames: XmlNode[] = [];
+export type UdcFiles = ReadonlyMap<string, string | undefined>;
+
+async function udcFiles(requires: readonly { as?: string; src?: string }[], resolve: (src: string) => string | undefined | Promise<string | undefined>): Promise<UdcFiles> {
+	const registrations = await Promise.all(requires.map(async ({ as, src }) => {
+		let name = as?.trim();
+		let file: string | undefined;
+		if (src?.trim()) {
+			try {
+				file = await resolve(src.trim());
+				if (!name && file) {
+					const body = kid(parseXml(await readScreen(file)), 'body');
+					name = body?.children.find(node => node.attrs.pluginName?.trim())?.attrs.pluginName.trim();
+				}
+			} catch {
+				file = undefined;
+			}
+		}
+		return name ? [name, file] as const : undefined;
+	}));
+	return new Map(registrations.filter(entry => entry !== undefined));
+}
+
+export async function configUdcs(webRoot: string): Promise<UdcFiles> {
+	const udc = DomUtils.findOne(e => e.name === 'udc', (await readWebConfig(webRoot)).children);
+	const requires = udc ? DomUtils.findAll(e => e.name === 'require', udc.children).map(e => e.attribs) : [];
+	return udcFiles(requires, src => fromWebPath(webRoot, src, ENGINE_PAGE));
+}
+
+/** 화면에서 선언한 UDC를 우선하고, UDC·프레임 body를 연결한 뒤 웹뷰가 쓸 UDC 이름을 돌려준다. */
+export async function attachFrames(root: XmlNode, file: string, webRoot: string | undefined, defs: ComponentDef[], inheritedUdcs: UdcFiles = new Map(), stack: string[] = [file]): Promise<Set<string>> {
+	const requires = kid(root, 'head')?.children.filter(n => isWs(n, 'require')).map(n => n.attrs) ?? [];
+	const localUdcs = requires.length ? await udcFiles(requires, src => resolveSrc(src, file, webRoot)) : undefined;
+	const udcs = localUdcs?.size ? new Map([...inheritedUdcs, ...localUdcs]) : inheritedUdcs;
+	const names = new Set(udcs.keys());
+	annotate(root, defs, names);
+	const frames: { node: XmlNode; src: string; udcFile?: string }[] = [];
 	const walk = (n: XmlNode) => {
 		if (n.attrs.src && FRAME_TYPES.has(defOf(n, defs)?.realType ?? '')) {
-			frames.push(n);
+			frames.push({ node: n, src: n.attrs.src });
+		} else if (n.udc && n.ns === WEBSQUARE_NS) {
+			const udcFile = udcs.get(localName(n.tag));
+			if (udcFile) { frames.push({ node: n, src: n.tag, udcFile }); }
 		}
 		n.children.forEach(walk);
 	};
 	walk(root);
-	await Promise.all(frames.map(async n => {
-		const src = n.attrs.src;
+	await Promise.all(frames.map(async ({ node: n, src, udcFile }) => {
 		try {
-			const target = await resolveSrc(src, file, webRoot);
+			const target = udcFile ?? await resolveSrc(src, file, webRoot);
 			if (!target) {
 				n.frameError = `화면을 찾지 못함: ${src}`;
 				return;
@@ -64,11 +102,11 @@ export async function attachFrames(root: XmlNode, file: string, webRoot: string 
 				n.frameError = 'body가 없는 화면';
 				return;
 			}
-			annotate(child, defs, udcs);
 			await attachFrames(child, target, webRoot, defs, udcs, [...stack, target]);
 			n.frame = body;
 		} catch {
 			n.frameError = `읽기 실패: ${src}`;
 		}
 	}));
+	return names;
 }

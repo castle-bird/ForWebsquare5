@@ -33,6 +33,7 @@ suite('디자이너 편집 동기화', () => {
 	test('구조·팝업 편집 버전 검사를 직렬화하고 읽는 동안 바뀐 문서는 보내지 않음', async () => {
 		const document = { version: 1, uri: { fsPath: 'C:/web/main.xml' }, getText: () => '<html xmlns:w2="http://www.inswave.com/websquare"><body><group/></body></html>' };
 		const sent: ToWebview[] = [], applied: ToExtension[] = [];
+		const inserted: string[] = [];
 		const disposable = { dispose() {} }, event = () => disposable;
 		let receive!: (msg: ToExtension) => void, dispose!: () => void;
 		let release!: () => void, releaseFrames!: () => void;
@@ -46,10 +47,13 @@ suite('디자이너 편집 동기화', () => {
 				workspace: { createFileSystemWatcher: () => ({ ...disposable, onDidChange: event, onDidCreate: event, onDidDelete: event }), onDidChangeConfiguration: event, onDidChangeTextDocument: event, onDidSaveTextDocument: event },
 				window: { showErrorMessage() {}, showWarningMessage() {} },
 			},
-			'project/frames': { attachFrames: async () => { if (blockFrames) { frameStarted = true; await frames; } } },
+			'project/frames': {
+				configUdcs: async () => new Map(),
+				attachFrames: async () => { if (blockFrames) { frameStarted = true; await frames; } return new Set(['projectWidget']); },
+			},
 			'project/components': { annotate() {} },
 			'project/styles': { stylesheetFiles: async () => [] },
-			'project/modules': { udcNames: async () => new Set(), engineModules: async () => ({ files: [], failed: [] }) },
+			'project/modules': { engineModules: async () => ({ files: [], failed: [] }) },
 			'project/apiDocs': { loadApiDocs: async () => ({ api: {} }) },
 			'vscode/setup': { resolvePath: async () => undefined, offerSetup() {}, onDidChangeInstall: event },
 			'vscode/links': { LinkedFiles: class { handle() { return false; } dispose() {} } },
@@ -57,6 +61,7 @@ suite('디자이너 편집 동기화', () => {
 			'vscode/browserPreview': { BrowserPreview: class { update() {} dispose() {} } },
 			'vscode/gitBase': { onGitChange: event, blameFeed: () => ({ schedule() {}, dispose() {} }) },
 			'vscode/viewSettings': { onBlameToggled: event },
+			'vscode/palette': { insertFromPalette: async (_doc: unknown, def: { id: string }) => { inserted.push(def.id); } },
 			'vscode/documentEdit': { applyNodeEdit: async (_doc: unknown, msg: ToExtension) => {
 				applied.push(msg);
 				if (blockEdit) { await paused; }
@@ -81,6 +86,12 @@ suite('디자이너 편집 동기화', () => {
 			assert.strictEqual(applied.length, 1, '대기 뒤 버전이 달라진 삭제는 거부');
 			assert.ok(sent.some(msg => msg.type === 'popupAck' && msg.ok));
 			assert.ok(sent.some(msg => msg.type === 'document' && msg.version === 2));
+			const widget = { id: 'projectWidget', ns: 'http://www.inswave.com/websquare', realType: 'udc' };
+			receive({ type: 'insertComponent', version: 1, component: widget, position: 'inside' });
+			receive({ type: 'insertComponent', version: 2, component: { ...widget, id: 'missingWidget' }, position: 'inside' });
+			receive({ type: 'insertComponent', version: 2, component: widget, position: 'inside' });
+			await settle();
+			assert.deepStrictEqual(inserted, ['projectWidget'], '현재 버전의 등록 UDC만 삽입');
 			blockEdit = false;
 			blockFrames = true;
 			receive({ type: 'delete', version: 2, index: 2 });
@@ -106,10 +117,10 @@ suite('디자이너 편집 동기화', () => {
 				workspace: { createFileSystemWatcher: () => ({ ...disposable, onDidChange: event, onDidCreate: event, onDidDelete: event }), onDidChangeConfiguration: event, onDidChangeTextDocument: event, onDidSaveTextDocument: event },
 				window: { showErrorMessage() {}, showWarningMessage() {} },
 			},
-			'project/frames': { attachFrames: async () => {} },
+			'project/frames': { configUdcs: async () => new Map(), attachFrames: async () => new Set() },
 			'project/components': { annotate() {} },
 			'project/styles': { stylesheetFiles: async () => [] },
-			'project/modules': { udcNames: async () => new Set(), engineModules: async () => { events.push('engineModules'); return { files: [], failed: [] }; } },
+			'project/modules': { engineModules: async () => { events.push('engineModules'); return { files: [], failed: [] }; } },
 			'project/apiDocs': { loadApiDocs: async () => { events.push('loadApiDocs'); return { api: {} }; } },
 			'vscode/setup': { resolvePath: async () => undefined, offerSetup() {}, onDidChangeInstall: event },
 			'vscode/links': { LinkedFiles: class { handle() { return false; } reload() { events.push('links.reload'); return Promise.resolve(); } dispose() {} } },
@@ -182,7 +193,7 @@ suite('디자이너 편집 동기화', () => {
 				},
 				window: { showErrorMessage() {}, showWarningMessage() {} },
 			},
-			'project/frames': { attachFrames: async () => {} },
+			'project/frames': { configUdcs: async () => new Map(), attachFrames: async () => new Set() },
 			'project/components': { annotate() {} },
 			'project/styles': {
 				stylesheetFiles: async (_root: string, _screen: string, text: string, _engine?: string, _skin?: string, setting?: string[]) => {
@@ -195,7 +206,7 @@ suite('디자이너 편집 동기화', () => {
 				scopeCss: (css: string) => css,
 			},
 			'vscode/codeOptions': { affectsCodeOptions: () => false },
-			'project/modules': { udcNames: async () => new Set(), engineModules: async () => ({ files: [], failed: [] }) },
+			'project/modules': { engineModules: async () => ({ files: [], failed: [] }) },
 			'project/apiDocs': { loadApiDocs: async () => ({ api: {} }) },
 			'vscode/setup': { resolvePath: async () => undefined, offerSetup() {}, onDidChangeInstall: event },
 			'vscode/links': { LinkedFiles: class { handle() { return false; } dispose() {} } },

@@ -3,15 +3,15 @@ import * as assert from 'assert';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { parseXml, type XmlNode } from '../core/xmlModel';
+import { kid, parseXml, type XmlNode } from '../core/xmlModel';
 import { annotate, findDefinitionFile, isDefinitionDir, parseComponents, pickDefinitionFile } from '../project/components';
 import { convert, eclipseDeployRoots, findWpack, isWpackDir, pickWpack, publish, readWpackConfig, wpackArgs } from '../project/wpack';
 import { findEngineRoot, resolveStyleUrls, scopeCss, stylesheetFiles } from '../project/styles';
 import { findWebImages } from '../project/images';
 import { detectContextPaths } from '../project/contextPath';
 import { contextPaths, screenContext, splitContext, toWebPath, withContext } from '../core/webPath';
-import { engineModules, udcNames } from '../project/modules';
-import { attachFrames } from '../project/frames';
+import { engineModules } from '../project/modules';
+import { attachFrames, configUdcs } from '../project/frames';
 import { decodeXml, xmlEncoding } from '../project/encoding';
 import { cleanSample, findApiDocs, isApiDocsDir, loadApiDocs, parseApiEvents, parseApiMethods } from '../project/apiDocs';
 import { SCREEN, DEFS } from './helpers';
@@ -237,16 +237,39 @@ suite('API documentation', () => {
 });
 
 suite('UDC 선언', () => {
-	test('config.xml <udc><requires><require as>를 읽고, 정의 없는 태그 중 선언된 것만 node.udc', async () => {
+	test('config.xml과 화면 require를 읽고, as를 유지하며 중복은 화면의 pluginName 등록을 우선함', async () => {
 		const webRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'ws5-udc-'));
-		fs.mkdirSync(path.join(webRoot, 'websquare'));
-		fs.writeFileSync(path.join(webRoot, 'websquare', 'config.xml'), '<WebSquare><udc><requires><require as="udc_upload" src="/cm/udc/upload.xml" type="page"/></requires></udc></WebSquare>');
-		const udcs = await udcNames(webRoot);
-		assert.deepStrictEqual([...udcs], ['udc_upload']);
-		const root = parseXml('<html xmlns:w2="http://www.inswave.com/websquare"><body><w2:udc_upload id="u"/><w2:checkbox id="c"/></body></html>')!;
-		annotate(root, [], udcs);
-		const [udc, unknown] = root.children[0].children;
-		assert.deepStrictEqual([udc.udc, unknown.udc], [true, undefined]);
+		try {
+			fs.mkdirSync(path.join(webRoot, 'websquare'));
+			fs.writeFileSync(path.join(webRoot, 'websquare', 'config.xml'), `<WebSquare><udc><requires>
+				<require as="legacy"/>
+				<require src="/app/common.xml"/>
+				<require src="/app/global.xml"/>
+			</requires></udc></WebSquare>`);
+			const udc = (name: string, id: string) => `<html xmlns:xf="http://www.w3.org/2002/xforms"><body>
+				<!-- {"pluginName":"stale"} -->
+				<xf:group pluginName="${name}" id="${id}"/>
+			</body></html>`;
+			fs.writeFileSync(path.join(webRoot, 'common.xml'), udc('widget', 'common'));
+			fs.writeFileSync(path.join(webRoot, 'local.xml'), udc('widget', 'local'));
+			fs.writeFileSync(path.join(webRoot, 'global.xml'), udc('globalWidget', 'global'));
+			fs.writeFileSync(path.join(webRoot, 'alias.xml'), '<html><body><div id="alias"/></body></html>');
+			useContextPaths(root => root === webRoot ? ['/app'] : []);
+			const registered = await configUdcs(webRoot);
+			assert.deepStrictEqual([...registered.keys()], ['legacy', 'widget', 'globalWidget']);
+			const root = parseXml(`<html xmlns:w2="http://www.inswave.com/websquare"><head>
+				<w2:require src="/app/local.xml"/>
+				<w2:require as="named" type="page" src="alias.xml"/>
+			</head><body><w2:widget/><w2:named/><w2:globalWidget/><w2:legacy/><w2:unknown/></body></html>`)!;
+			const names = await attachFrames(root, path.join(webRoot, 'main.xml'), webRoot, [], registered);
+			assert.deepStrictEqual([...names], ['legacy', 'widget', 'globalWidget', 'named']);
+			const nodes = kid(root, 'body')!.children;
+			assert.deepStrictEqual(nodes.map(node => node.udc), [true, true, true, true, undefined]);
+			assert.deepStrictEqual(nodes.map(node => node.frame?.children[0].attrs.id), ['local', 'alias', 'global', undefined, undefined]);
+		} finally {
+			useContextPaths(() => []);
+			fs.rmSync(webRoot, { recursive: true, force: true });
+		}
 	});
 });
 

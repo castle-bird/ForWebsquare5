@@ -1,7 +1,7 @@
 import * as assert from 'assert';
 import { parseXml, pathTo, type XmlNode } from '../core/xmlModel';
 import { parseDefaultStyles } from '../project/components';
-import { componentDropPosition, insertComponent, insertPositions, insertTarget, matchPalette, paletteDefs } from '../core/palette';
+import { componentDropPosition, findPaletteDef, insertComponent, insertPositions, insertTarget, matchPalette, paletteDefs } from '../core/palette';
 import type { ComponentDef } from '../core/protocol';
 
 suite('palette', () => {
@@ -26,6 +26,19 @@ suite('palette', () => {
 		assert.deepStrictEqual(names('select1'), ['SelectBox', 'Radio'], 'id로도 찾는다');
 		assert.deepStrictEqual(names('grid forms'), [], '낱말 하나라도 없으면 제외');
 		assert.deepStrictEqual(names('grid grid'), ['GridView']);
+	});
+
+	test('현재 화면에 등록된 UDC만 표시·삽입하며 기존 엔진 정의를 우선함', () => {
+		const defs = [def('input', 'input')];
+		const udcs = ['input', 'projectWidget', 'projectWidget', 'bad:name'];
+		const entries = paletteDefs(defs, udcs);
+		assert.deepStrictEqual(entries.map(d => [d.id, d.category]), [['input', 'Forms'], ['projectWidget', 'UDC']]);
+		const [, widget] = entries;
+		assert.strictEqual(findPaletteDef(defs, widget), undefined);
+		const registered = findPaletteDef(defs, widget, udcs)!;
+		const root = parseXml(screen)!;
+		const created = insertComponent(screen, root, root.children[1], 'inside', registered);
+		assert.strictEqual(find(parseXml(apply(screen, created.edit))!, 'projectWidget1').tag, 'w2:projectWidget');
 	});
 
 	test('넣을 대상·자리: body 밖이면 body, 그리드 안이면 gridView, 컨테이너만 안쪽', () => {

@@ -44,8 +44,8 @@ function styleSheets(sheets: string[] | undefined): CSSStyleSheet[] {
 /** 편집 상자에 보일 글자: <br/>은 줄바꿈으로(그리드 칸 편집은 그대로) */
 const editValue = (editing: { target: TextTarget; form?: unknown }) => editing.form ? editing.target.value ?? '' : breaksToNewlines(editing.target.value ?? '');
 
-export function Canvas({ body, dataCollection, defs, sheets, styleRules, selected, extra = [], onSelect, onSelectCells, onEditText, onEditAttr, onOpenFrame, onOpenEditor, onBindRef, onContextMenu, onInsertComponent, onMove, idChoices }: {
-	body: XmlNode; dataCollection?: XmlNode; defs: ComponentDef[]; sheets?: string[]; styleRules?: CssRuleSource[]; selected?: number;
+export function Canvas({ body, dataCollection, defs, udcs, sheets, styleRules, selected, extra = [], onSelect, onSelectCells, onEditText, onEditAttr, onOpenFrame, onOpenEditor, onBindRef, onContextMenu, onInsertComponent, onMove, idChoices }: {
+	body: XmlNode; dataCollection?: XmlNode; defs: ComponentDef[]; udcs?: string[]; sheets?: string[]; styleRules?: CssRuleSource[]; selected?: number;
 	extra?: number[];
 	onSelect(i: number, additive?: boolean): void;
 	/** 그리드 칸을 끌어 여러 칸 고름: primary는 누른 칸 */
@@ -217,7 +217,7 @@ export function Canvas({ body, dataCollection, defs, sheets, styleRules, selecte
 					}}
 					onDoubleClick={e => {
 						const el = target(e);
-						if (el?.hasAttribute('data-wse-frame')) {
+						if (el?.getAttribute('data-wse-frame') === '') {
 							onOpenFrame(wseIndex(el));
 							return;
 						}
@@ -282,7 +282,7 @@ export function Canvas({ body, dataCollection, defs, sheets, styleRules, selecte
 						if (e.dataTransfer.types.includes(PALETTE_MIME)) {
 							e.preventDefault();
 							const drag = readPaletteDrag(e.dataTransfer), at = dropAt(e);
-							if (drag && at && findPaletteDef(defs, drag.component)) {
+							if (drag && at && findPaletteDef(defs, drag.component, udcs)) {
 								onInsertComponent?.(drag, at.index, at.position);
 							}
 							return;

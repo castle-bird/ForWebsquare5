@@ -19,7 +19,7 @@ export default async function ({ clickTab, page, lastSent }) {
 		walk(root);
 		const frame = root.children[0].children[2];
 		frame.frame = window.parseXml('<body><w2:input id="inner"/></body>'); frame.frame.children[0].def = 0;
-		window.send({ type: 'document', version: 1000, text, root, script: { text: '' } });
+		window.send({ type: 'document', version: 1000, text, root, script: { text: '' }, udcs: ['projectWidget'] });
 		return ids;
 	});
 	assert.equal(await page.$('.palette-pane'), null, '처음에는 팔레트 접힘');
@@ -36,7 +36,7 @@ export default async function ({ clickTab, page, lastSent }) {
 		return { head: head.getBoundingClientRect().height, bar: bar.getBoundingClientRect().height, line: getComputedStyle(head).borderBottomWidth, textLeft: Math.round(text.getBoundingClientRect().left - head.getBoundingClientRect().left), tabTextLeft: Math.round(first.getBoundingClientRect().left - bar.getBoundingClientRect().left), search: document.querySelector('.palette-pane .palette-search input').getBoundingClientRect().height };
 	}), { head: 33, bar: 33, line: '1px', textLeft: 18, tabTextLeft: 18 + 0, search: 28 }, '패널 머리 높이·선·글자 시작이 탭 줄과 같음');
 	assert.deepEqual(await page.$eval('.palette-pane .palette-search input', i => { const s = getComputedStyle(i, '::placeholder'); return [s.fontFamily.includes('monospace'), s.fontSize, getComputedStyle(i).textOverflow]; }), [true, '12px', 'ellipsis'], '팔레트 검색 안내 문구도 코딩 글꼴 12px');
-	assert.deepEqual(await page.$$eval('.palette-category', bs => bs.map(b => b.textContent)), ['Chart', 'Container', 'Forms', 'Frame', 'Grid', 'HTML5', 'Navigation', 'Others']);
+	assert.deepEqual(await page.$$eval('.palette-category', bs => bs.map(b => b.textContent)), ['Chart', 'Container', 'Forms', 'Frame', 'Grid', 'HTML5', 'Navigation', 'Others', 'UDC']);
 	assert.equal(await page.$('[data-component="hidden-component"]'), null, '숨긴 컴포넌트 제외');
 	await page.evaluate(() => [...document.querySelectorAll('.palette-category')].find(b => b.textContent === 'Forms').click());
 	assert.ok(await page.$('[data-component="input"] .codicon-edit'), '기존 컴포넌트 아이콘');
@@ -61,6 +61,11 @@ export default async function ({ clickTab, page, lastSent }) {
 	}), '클릭한 팔레트 항목 우측에 위치 메뉴 연결');
 	await choosePosition('뒤');
 	assert.deepEqual(await lastSent('insertComponent'), { type: 'insertComponent', version: 1000, index: paletteIds.group, position: 'after', component: { id: 'input', ns: 'urn:test', realType: 'input' } }, '선택한 위치·문서 버전·대상으로 삽입 요청');
+	await page.evaluate(() => [...document.querySelectorAll('.palette-category')].find(b => b.textContent === 'UDC').click());
+	await page.click('[data-component="projectWidget"]');
+	await choosePosition('뒤');
+	const widget = { id: 'projectWidget', ns: 'http://www.inswave.com/websquare', realType: 'udc' };
+	assert.deepEqual(await lastSent('insertComponent'), { type: 'insertComponent', version: 1000, index: paletteIds.group, position: 'after', component: widget });
 	await page.evaluate(() => { window.sent.length = 0; });
 	await page.click('[data-component="input"]');
 	await page.waitForSelector('.palette-pane .context-menu', { visible: true });
@@ -92,10 +97,10 @@ export default async function ({ clickTab, page, lastSent }) {
 	await choosePosition('하위 맨 뒤');
 	assert.equal((await lastSent('insertComponent')).component.realType, 'radio', 'select1 태그가 같은 Radio·SelectBox 구분');
 	await page.$eval('.palette-search input', input => { const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(input, ''); input.dispatchEvent(new Event('input', { bubbles: true })); });
-	await page.waitForFunction(() => document.querySelectorAll('.palette-category').length === 8);
-	const paletteDrop = (index, ratio, invalid) => page.evaluate((index, ratio, invalid) => {
+	await page.waitForFunction(() => document.querySelectorAll('.palette-category').length === 9);
+	const paletteDrop = (index, ratio, invalid, component = 'input') => page.evaluate((index, ratio, invalid, component) => {
 		const shadow = [...document.querySelectorAll('.design-canvas div')].find(el => el.shadowRoot).shadowRoot;
-		const target = shadow.querySelector(`[data-wse="${index}"]`), source = document.querySelector('[data-component="input"]');
+		const target = shadow.querySelector(`[data-wse="${index}"]`), source = document.querySelector(`[data-component="${component}"]`);
 		const transfer = new DataTransfer(); source.dispatchEvent(new DragEvent('dragstart', { bubbles: true, dataTransfer: transfer }));
 		if (invalid) { transfer.setData('application/x-websquare5-component', invalid); }
 		const r = target.getBoundingClientRect(), y = r.top + r.height * ratio, x = r.left + r.width * ratio;
@@ -107,7 +112,7 @@ export default async function ({ clickTab, page, lastSent }) {
 			source.dispatchEvent(new DragEvent('dragend', { bubbles: true, dataTransfer: transfer }));
 			resolve({ accepted: over.defaultPrevented, indicator, sent: window.sent.find(m => m.type === 'insertComponent') ?? null });
 		}, 60));
-	}, index, ratio, invalid);
+	}, index, ratio, invalid, component);
 	for (const [index, ratio, expected, position] of [[paletteIds.group, .5, paletteIds.group, 'inside'], [paletteIds.group, .1, paletteIds.group, 'before'], [paletteIds.group, .9, paletteIds.group, 'after'], [paletteIds.input, .1, paletteIds.input, 'before'], [paletteIds.input, .9, paletteIds.input, 'after'], [paletteIds.col, .5, paletteIds.grid, 'inside'], [paletteIds.body, .99, paletteIds.body, 'inside']]) {
 		const dropped = await paletteDrop(index, ratio);
 		if (index === paletteIds.col) { // 그리드는 형제 삽입만: 열 위치가 아니라 gridView 전체의 가장자리 기준.
@@ -122,6 +127,8 @@ export default async function ({ clickTab, page, lastSent }) {
 	assert.ok(['before', 'after'].includes(frameDrop.sent.position));
 	assert.equal((await paletteDrop(paletteIds.group, .5, '{bad json')).sent, null, '잘못된 드래그 데이터 거부');
 	assert.equal((await paletteDrop(paletteIds.group, .5, JSON.stringify({ version: 1000, component: { id: 'hidden-component', ns: 'urn:test', realType: 'hidden-component' } }))).sent, null, '숨김 항목 드롭 거부');
+	assert.deepEqual((await paletteDrop(paletteIds.group, .5, undefined, 'projectWidget')).sent,
+		{ type: 'insertComponent', version: 1000, index: paletteIds.group, position: 'inside', component: widget });
 	// 실제 마우스 HTML5 drag도 Shadow DOM으로 전달된다.
 	await page.setDragInterception(true);
 	const sourceComponent = await page.$('[data-component="input"]');

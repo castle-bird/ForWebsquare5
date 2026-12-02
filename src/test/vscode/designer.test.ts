@@ -5,6 +5,8 @@ import * as path from 'path';
 import * as vscode from 'vscode';
 import { isScreen, parseXml } from '../../core/xmlModel';
 import { openFrame, VIEW_TYPE } from '../../extension';
+import { fromWebPath, useContextPaths } from '../../project/paths';
+import { registerContextPaths } from '../../vscode/resources';
 import { clearAutoCache, resolvePath } from '../../vscode/setup';
 import { waitFor, SCREEN } from '../helpers';
 
@@ -32,6 +34,34 @@ suite('xmlModel', () => {
 });
 
 suite('designer', () => {
+	test('컨텍스트 경로: 기존 문자열·배열을 읽고 새 목록은 같은 범위에서 우선함', async () => {
+		const config = vscode.workspace.getConfiguration('for-websquare5');
+		const target = vscode.ConfigurationTarget.Global;
+		const previous = config.inspect('contextPath')?.globalValue;
+		const previousList = config.inspect('contextPaths')?.globalValue;
+		const subscriptions: vscode.Disposable[] = [];
+		registerContextPaths({ subscriptions } as vscode.ExtensionContext);
+		const root = path.join(os.tmpdir(), 'ws5-context-setting');
+		const resolve = (href: string) => fromWebPath(root, href, '/');
+		try {
+			await config.update('contextPaths', undefined, target);
+			await config.update('contextPath', '/legacy', target);
+			assert.strictEqual(resolve('/legacy/css/base.css'), path.join(root, 'css/base.css'));
+			await config.update('contextPath', ['/legacy', '/second'], target);
+			assert.strictEqual(resolve('/second/css/base.css'), path.join(root, 'css/base.css'));
+			await config.update('contextPaths', ['/new'], target);
+			assert.strictEqual(resolve('/new/css/base.css'), path.join(root, 'css/base.css'));
+			assert.strictEqual(resolve('/legacy/css/base.css'), path.join(root, 'legacy/css/base.css'));
+			await config.update('contextPaths', ['/'], target);
+			assert.strictEqual(resolve('/new/css/base.css'), path.join(root, 'new/css/base.css'));
+		} finally {
+			await config.update('contextPaths', previousList, target);
+			await config.update('contextPath', previous, target);
+			subscriptions.forEach(d => d.dispose());
+			useContextPaths(() => []);
+		}
+	});
+
 	test('웹 루트 안 화면 XML은 폴더와 상관없이 디자이너로, 다른 XML은 텍스트 편집기 그대로', async function () {
 		this.timeout(20000); // 탭 전환을 기다린다
 		// 웹 루트 = websquare/config.xml 있는 폴더. 화면은 ui가 아닌 cm/xml 아래에 둔다

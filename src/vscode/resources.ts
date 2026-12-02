@@ -10,20 +10,21 @@ import { contextPathsOf, fromWebPath, useContextPaths } from '../project/paths';
 import { detectContextPaths } from '../project/contextPath';
 import { findWebImages } from '../project/images';
 import { resolveStyleUrls, scopeCss, stylesheetFiles } from '../project/styles';
-import { attachFrames } from '../project/frames';
+import { attachFrames, type UdcFiles } from '../project/frames';
 import { engineModules } from '../project/modules';
-import { annotate, loadComponents, type ComponentDef } from '../project/components';
+import { loadComponents, type ComponentDef } from '../project/components';
 import { offerSetup, resolvePath } from './setup';
 
 let warnedNoDefs = false;
 
 /** 웹뷰로 보낼 화면 XML: 원문·Script 본문과 디스크·웹뷰 주소가 필요한 부가 정보(연결 화면·이미지 주소·UDC 목록). 노드 트리는 웹뷰에서 파싱해 IPC 직렬화 크기를 줄인다 */
-export async function documentMessage(document: vscode.TextDocument, webview: vscode.Webview, webRoot: string, defs: ComponentDef[], udcs: Set<string>): Promise<Extract<ToWebview, { type: 'document' }>> {
+export async function documentMessage(document: vscode.TextDocument, webview: vscode.Webview, webRoot: string, defs: ComponentDef[], udcs: UdcFiles): Promise<Extract<ToWebview, { type: 'document' }>> {
 	const base = { type: 'document', version: document.version, text: document.getText() } as const;
 	try {
 		const root = parseXml(base.text);
 		const body = root ? scriptBody(base.text, root) : 'XML을 읽지 못했습니다.';
 		const script = typeof body === 'string' ? { text: '', note: body } : { text: body.text };
+		const names = root ? [...await attachFrames(root, document.uri.fsPath, webRoot, defs, udcs)] : [];
 		const frames: Record<number, { frame?: XmlNode; frameError?: string }> = {};
 		const urls: Record<number, string> = {};
 		const styleUrls: Record<number, string> = {};
@@ -37,8 +38,6 @@ export async function documentMessage(document: vscode.TextDocument, webview: vs
 			}
 		};
 		if (root) {
-			annotate(root, defs, udcs);
-			await attachFrames(root, document.uri.fsPath, webRoot, defs, udcs);
 			// 하위 화면 노드는 frame에 실어 보내므로 노드에 직접, 이 화면 노드는 index별 표로(웹뷰가 파싱한 트리에 붙인다)
 			const resolve = (n: XmlNode, inFrame = false) => {
 				const url = defOf(n, defs)?.realType === 'image' && n.attrs.src ? imageUrl(n.attrs.src) : undefined;
@@ -60,7 +59,7 @@ export async function documentMessage(document: vscode.TextDocument, webview: vs
 		}
 		return {
 			...base, script,
-			...udcs.size && { udcs: [...udcs] },
+			...names.length && { udcs: names },
 			...Object.keys(frames).length && { frames },
 			...Object.keys(urls).length && { urls },
 			...Object.keys(styleUrls).length && { styleUrls },
@@ -100,6 +99,10 @@ export async function detectContexts(webRoot: string): Promise<void> {
 	detected.set(webRoot, await detectContextPaths(webRoot).catch(() => []));
 }
 
+export function affectsContextPaths(e: vscode.ConfigurationChangeEvent, uri?: vscode.Uri): boolean {
+	return e.affectsConfiguration('for-websquare5.contextPaths', uri) || e.affectsConfiguration('for-websquare5.contextPath', uri);
+}
+
 /**
  * 웹 루트별 컨텍스트 경로: 설정(`/`만 적으면 ROOT로 고정) → 없으면 자동 감지.
  * 경로를 계산할 때마다 설정을 읽지 않게 기억하고, 설정이 바뀌면 비운다
@@ -108,14 +111,21 @@ export function registerContextPaths(context: vscode.ExtensionContext): void {
 	const configured = new Map<string, string[] | undefined>();
 	useContextPaths(root => {
 		if (!configured.has(root)) {
-			const value = vscode.workspace.getConfiguration('for-websquare5', vscode.Uri.file(root)).get<unknown>('contextPath');
+			const settings = vscode.workspace.getConfiguration('for-websquare5', vscode.Uri.file(root));
+			const paths = settings.inspect<unknown>('contextPaths');
+			const legacy = settings.inspect<unknown>('contextPath');
+			const value = [
+				paths?.workspaceFolderValue, legacy?.workspaceFolderValue,
+				paths?.workspaceValue, legacy?.workspaceValue,
+				paths?.globalValue, legacy?.globalValue, legacy?.defaultValue,
+			].find(value => value !== undefined);
 			const set = (Array.isArray(value) ? value : [value]).some(v => typeof v === 'string' && v.trim());
 			configured.set(root, set ? contextPaths(value) : undefined);
 		}
 		return configured.get(root) ?? detected.get(root) ?? [];
 	});
 	context.subscriptions.push(vscode.workspace.onDidChangeConfiguration(e => {
-		if (e.affectsConfiguration('for-websquare5.contextPath')) {
+		if (affectsContextPaths(e)) {
 			configured.clear();
 		}
 	}));

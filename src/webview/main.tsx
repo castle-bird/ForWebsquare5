@@ -378,7 +378,7 @@ function App() {
 								{paletteOpen && <Separator key="palette-resizer" className="resizer" />}
 								<Panel key="design-canvas" id="design-canvas" minSize={100}><div className="design-canvas">
 									{styles?.error && <p className="warning" title={styles.error}>{styles.error}</p>}
-									<Canvas body={body} dataCollection={dataCollection} defs={defs.defs} sheets={styles?.css} styleRules={styles?.rules} selected={selected} extra={extra} onSelect={setSelected} onEditText={editText}
+									<Canvas body={body} dataCollection={dataCollection} defs={defs.defs} udcs={doc?.udcs} sheets={styles?.css} styleRules={styles?.rules} selected={selected} extra={extra} onSelect={setSelected} onEditText={editText}
 										onSelectCells={(primary, cells) => useEditorStore.setState({ selected: primary, extra: cells.filter(i => i !== primary) })}
 										onMove={move} onEditAttr={editAttr} onOpenFrame={openFrame} onOpenEditor={openEditor} onBindRef={bindRefTo} onContextMenu={canvasContext}
 										onInsertComponent={(drag, index, position) => post({ type: 'insertComponent', ...drag, index, position })}

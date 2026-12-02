@@ -748,12 +748,13 @@ export default async function ({ page, pickProperty, clickTab }) {
 		await page.evaluate(() => window.send({ type: 'popupAck', popup: window.sent.findLast(m => m.type === 'editChoices').popup, ok: true }));
 		await page.waitForFunction(() => !document.querySelector('.choices-editor'));
 		console.log('Design: checkbox 선택 항목 팝업 passed');
-		// 엔진이 모르는 WebSquare 태그(w2:checkbox 등, 정의·UDC 선언 없음)는 엔진처럼 캔버스·Outline 모두 안 보인다. UDC(확장이 udc 표시)는 기본 박스
+		// 선언한 UDC는 참조 파일 내용을 그리며, 파일을 읽을 수 없으면 상자로 표시한다.
 		await page.evaluate(() => {
-			const text = '<html xmlns:w2="http://www.inswave.com/websquare"><body><w2:checkbox id="c1" label="1월"/><w2:udc_upload id="u1"/></body></html>';
+			const text = '<html xmlns:w2="http://www.inswave.com/websquare"><body><w2:checkbox id="c1" label="1월"/><w2:udc_upload id="u1"/><w2:udc_preview id="u2"/></body></html>';
 			const root = window.parseXml(text);
-			root.children[0].children[1].udc = true;
-			window.send({ type: 'document', version: 97, text, root, script: { text: '' } });
+			const frame = window.parseXml('<html xmlns="http://www.w3.org/1999/xhtml"><body><div id="udcInner" style="width:48px;height:20px"/></body></html>').children[0];
+			window.send({ type: 'document', version: 97, text, script: { text: '' }, udcs: ['udc_upload', 'udc_preview'],
+				frames: { [root.children[0].children[2].index]: { frame } } });
 		});
 		await page.waitForFunction(() => document.querySelector('.canvas-host')?.shadowRoot?.querySelector('#u1'));
 		assert.deepEqual(await page.evaluate(() => {
@@ -763,7 +764,12 @@ export default async function ({ page, pickProperty, clickTab }) {
 		await page.evaluate(() => document.querySelector('.canvas-host').shadowRoot.querySelector('#u1').dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true })));
 		await page.waitForFunction(() => [...document.querySelectorAll('.pane .tree-row .id')].some(e => e.textContent === 'u1'));
 		assert.ok(![...await page.$$eval('.pane .tree-row .id', es => es.map(e => e.textContent))].includes('c1'), 'Outline에도 모르는 태그 없음');
-		console.log('Design: 엔진이 모르는 태그 숨김(캔버스·Outline)·UDC 박스 passed');
+		await page.evaluate(() => {
+			const inner = document.querySelector('.canvas-host').shadowRoot.querySelector('#u2[data-wse-frame] #udcInner');
+			inner.dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true }));
+		});
+		await page.waitForFunction(() => document.querySelector('.pane .tree-row.selected .id')?.textContent === 'u2');
+		console.log('Design: 모르는 태그 숨김·UDC 상자와 본문 렌더링·Outline 선택 passed');
 		// 자리 표시(wse-todo)였던 입력 컴포넌트: checkcombobox·multiselect·spinner·searchbox·output·calendar·multiupload
 		await page.evaluate(() => {
 			const WS = 'http://www.inswave.com/websquare', XF = 'http://www.w3.org/2002/xforms';

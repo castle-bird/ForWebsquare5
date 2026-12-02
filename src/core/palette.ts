@@ -3,7 +3,7 @@ import { eolOf, indentUnit, type TextEdit } from './edit';
 import { insertNode, isContainer, type InsertPosition } from './paste';
 import { gridColumnXml } from './grid';
 import { setStyle } from './style';
-import { isWs, localName, nsPrefix, uniqueId, usedIds, XFORMS_NS, type XmlNode } from './xmlModel';
+import { isWs, localName, nsPrefix, uniqueId, usedIds, VALID_ID, WEBSQUARE_NS, XFORMS_NS, type XmlNode } from './xmlModel';
 
 export const paletteKey = (def: Pick<ComponentDef, 'id' | 'ns' | 'realType'>) => JSON.stringify([def.ns, def.id, def.realType]);
 
@@ -13,12 +13,21 @@ const isBody = (n: XmlNode) => localName(n.tag) === 'body';
 
 const DATA_TYPE = /^(alias)?(linked)?data(map|list)$/i;
 
-export const paletteDefs = (defs: ComponentDef[]) =>
-	defs.filter(d => !d.hidden && d.category && d.display && !d.parents.length && d.realType !== 'body' && !DATA_TYPE.test(d.realType));
+export function paletteDefs(defs: ComponentDef[], udcs: readonly string[] = []): ComponentDef[] {
+	const entries = defs.filter(d => !d.hidden && d.category && d.display && !d.parents.length && d.realType !== 'body' && !DATA_TYPE.test(d.realType));
+	if (!udcs.length) { return entries; }
+	const engineNames = new Set(defs.filter(d => d.ns === WEBSQUARE_NS).map(d => d.id));
+	for (const id of new Set(udcs)) {
+		if (VALID_ID.test(id) && !engineNames.has(id)) {
+			entries.push({ id, ns: WEBSQUARE_NS, realType: 'udc', display: id, category: 'UDC', parents: [], bases: [], properties: [], events: [] });
+		}
+	}
+	return entries;
+}
 
 /** 웹뷰가 보낸 컴포넌트(id·ns·realType)에 맞는 팔레트 정의 */
-export const findPaletteDef = (defs: ComponentDef[], component: Pick<ComponentDef, 'id' | 'ns' | 'realType'> | undefined) =>
-	component && paletteDefs(defs).find(d => paletteKey(d) === paletteKey(component));
+export const findPaletteDef = (defs: ComponentDef[], component: Pick<ComponentDef, 'id' | 'ns' | 'realType'> | undefined, udcs?: readonly string[]) =>
+	component && paletteDefs(defs, udcs).find(d => paletteKey(d) === paletteKey(component));
 
 export function matchPalette(defs: ComponentDef[], query: string): ComponentDef[] {
 	const words = query.toLowerCase().split(/\s+/).filter(Boolean);
@@ -56,7 +65,7 @@ export function insertComponent(text: string, root: XmlNode, target: XmlNode, po
 	const p = prefix(def.ns);
 	const used = usedIds(root);
 	const next = (base: string) => uniqueId(used, base);
-	const id = next(def.realType);
+	const id = next(def.realType === 'udc' ? def.id : def.realType);
 	const eol = eolOf(text);
 	const unit = indentUnit(text);
 	const style = size && Object.keys(size).length ? ` style="${setStyle(undefined, size)}"` : '';

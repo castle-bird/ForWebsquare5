@@ -9,9 +9,8 @@ import type { NodeEdit } from '../core/nodeEdit';
 import type { CodeTarget, SettingsMenuItem, ToExtension, ToWebview } from '../core/protocol';
 import { ENGINE_PAGE, splitContext } from '../core/webPath';
 import { GENERATED_DIRS, contextPathsOf, fromWebPath, serial } from '../project/paths';
-import { resolveSrc } from '../project/frames';
+import { configUdcs, resolveSrc, type UdcFiles } from '../project/frames';
 import { loadApiDocs } from '../project/apiDocs';
-import { udcNames } from '../project/modules';
 import type { ComponentDef } from '../project/components';
 import { warmWpack } from '../project/wpack';
 import { BrowserPreview } from './browserPreview';
@@ -30,7 +29,7 @@ import { blameFeed, blameText, onGitChange, stagedText } from './gitBase';
 import { lineOfOffset, sliceBlame } from '../core/blame';
 import { insertFromPalette, paletteFavorites, savePaletteFavorite, reorderPaletteFavorites } from './palette';
 import { openAction } from './actionMapping';
-import { documentMessage, loadDefinitions, loadImages, loadStyles, loadModules } from './resources';
+import { affectsContextPaths, documentMessage, loadDefinitions, loadImages, loadStyles, loadModules } from './resources';
 
 export const VIEW_TYPE = 'for-websquare5.designer';
 
@@ -80,7 +79,8 @@ export class ScreenSession {
 	private styleHrefs: string;
 	private modules?: ReturnType<typeof loadModules>;
 	private secondaryStarted = false;
-	private readonly udcs: Promise<Set<string>>;
+	private udcs: Promise<UdcFiles>;
+	private paletteUdcs?: { version: number; names: string[] };
 	/** 문서 보내기는 wframe 화면 읽기 등으로 걸리는 시간이 다르다: 늦게 끝난 옛 요청이 새 문서를 덮지 않게 마지막 요청만 보낸다 */
 	private latest = 0;
 	/** 변경 표시 기준(Git 스테이지 내용): Source는 화면 XML 전체, Script는 그 안의 Script 본문. 바뀐 것만 보낸다 */
@@ -103,7 +103,8 @@ export class ScreenSession {
 		this.definitions = this.trackDefinitions();
 		this.styleHrefs = stylesheetHrefs(document.getText()).join('\n');
 		this.styles = this.loadCurrentStyles();
-		this.udcs = udcNames(webRoot).catch(() => new Set<string>());
+		const loadUdcs = () => configUdcs(webRoot).catch(() => new Map<string, string | undefined>());
+		this.udcs = loadUdcs();
 		this.links = new LinkedFiles(document, this.post);
 		this.usedTables = new UsedTablesStore(document.uri, host.workspaceState, vscode.Uri.joinPath(host.tablesFolder, 'used-tables'), this.post);
 		this.xmlBlame = blameFeed(() => this.sendBlame());
@@ -133,6 +134,10 @@ export class ScreenSession {
 			if (isConfig || isJs) {
 				reloadModules();
 			}
+			if (isConfig) {
+				this.udcs = loadUdcs();
+				void this.sendDocument();
+			}
 		};
 		resourceWatcher.onDidChange(uri => onResourceChange(uri));
 		resourceWatcher.onDidCreate(uri => onResourceChange(uri));
@@ -157,8 +162,9 @@ export class ScreenSession {
 					this.reloadApi();
 				}
 				// 컨텍스트 경로가 바뀌면 웹 경로로 찾는 CSS·공통 JS·프레임·이미지를 다시 읽는다
-				if (e.affectsConfiguration('for-websquare5.contextPath', document.uri)) {
+				if (affectsContextPaths(e, document.uri)) {
 					this.reloadStyles();
+					this.udcs = loadUdcs();
 					if (this.modules) {
 						this.modules = loadModules(webRoot);
 						void this.modules.then(this.post);
@@ -273,7 +279,10 @@ export class ScreenSession {
 		const request = ++this.latest;
 		const defs = this.defsNow ?? (this.earlySent ? [] : (await this.definitions).defs);
 		const msg = await documentMessage(this.document, this.panel.webview, this.webRoot, defs, await this.udcs);
-		if (request === this.latest && msg.version === this.document.version) { await this.post(msg); }
+		if (request === this.latest && msg.version === this.document.version) {
+			this.paletteUdcs = msg.udcs?.length ? { version: msg.version, names: msg.udcs } : undefined;
+			await this.post(msg);
+		}
 	}
 
 	/** 편집 직후: 디바운스 없이 바로 최신 문서를 보낸다 */
@@ -432,12 +441,14 @@ export class ScreenSession {
 		reorderPaletteFavorites: msg => this.savePalette(Array.isArray(msg.keys) && msg.keys.every(key => typeof key === 'string')
 			? reorderPaletteFavorites(this.host.globalState, msg.keys) : Promise.resolve()),
 		setPaletteFavorite: msg => this.savePalette(this.definitions.then(({ defs }) => {
-			const def = findPaletteDef(defs, msg.component);
+			const def = findPaletteDef(defs, msg.component, this.paletteUdcs?.names);
 			return def && typeof msg.favorite === 'boolean' ? savePaletteFavorite(this.host.globalState, def, msg.favorite) : undefined;
 		})),
 		insertComponent: msg => {
 			void this.queue('source', async () => {
-				const def = findPaletteDef((await this.definitions).defs, msg.component);
+				const { defs } = await this.definitions;
+				const names = this.paletteUdcs?.version === msg.version ? this.paletteUdcs.names : undefined;
+				const def = findPaletteDef(defs, msg.component, names);
 				if (def && msg.version === this.document.version) {
 					const id = await insertFromPalette(this.document, def, msg.index, this.webRoot, msg.position, msg.version);
 					if (id) { await this.post({ type: 'select', id }); }

@@ -10,7 +10,7 @@ import { post, useEditorStore } from '../store';
 import { useRowDrag } from './rowDrag';
 import { setDragGhost } from './tree';
 
-const CATEGORY_ICONS: Record<string, string> = { Chart: 'graph', Container: 'folder', Forms: 'symbol-field', Frame: 'browser', Grid: 'table', HTML5: 'code', Navigation: 'compass', Others: 'symbol-misc' };
+const CATEGORY_ICONS: Record<string, string> = { Chart: 'graph', Container: 'folder', Forms: 'symbol-field', Frame: 'browser', Grid: 'table', HTML5: 'code', Navigation: 'compass', Others: 'symbol-misc', UDC: 'symbol-class' };
 
 export const PALETTE_MIME = 'application/x-websquare5-component';
 export type PaletteDrag = Pick<Extract<ToExtension, { type: 'insertComponent' }>, 'component' | 'version'>;
@@ -25,6 +25,7 @@ export function readPaletteDrag(data: DataTransfer): PaletteDrag | undefined {
 
 export function PalettePane() {
 	const doc = useEditorStore(s => s.doc);
+	const udcs = doc?.udcs;
 	const definitions = useEditorStore(s => s.defs);
 	const favoriteKeys = useEditorStore(s => s.paletteFavorites);
 	const toggleFavorite = useEditorStore(s => s.togglePaletteFavorite);
@@ -37,7 +38,7 @@ export function PalettePane() {
 	const [menu, setMenu] = useState<{ anchor: Element; request: Extract<ToExtension, { type: 'insertComponent' }>; positions: InsertPosition[] }>();
 	const [query, setQuery] = useState('');
 	const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
-	const defs = useMemo(() => matchPalette(paletteDefs(definitions?.defs ?? []), query), [definitions, query]);
+	const defs = useMemo(() => matchPalette(paletteDefs(definitions?.defs ?? [], udcs), query), [definitions, udcs, query]);
 	const groups = useMemo(() => [...new Set(defs.map(d => d.category!))].sort(), [defs]);
 	const payload = (def: ComponentDef): PaletteDrag => ({ version: doc!.version, component: { id: def.id, ns: def.ns, realType: def.realType } });
 	const favorites = favoriteKeys.flatMap(key => defs.find(def => paletteKey(def) === key) ?? []);
@@ -56,7 +57,7 @@ export function PalettePane() {
 					[keys[at], keys[to]] = [keys[to], keys[at]];
 					reorderFavorites(keys);
 				}}><span className="codicon codicon-gripper" aria-hidden="true" /></button>}
-			<button className="palette-component" data-component={def.realType} title={def.description ?? def.display}
+			<button className="palette-component" data-component={def.realType === 'udc' ? def.id : def.realType} title={def.description ?? def.display}
 				disabled={!doc?.root || !!doc.error} draggable={!!doc?.root && !doc.error}
 				aria-haspopup="menu" aria-expanded={!!menu && paletteKey(menu.request.component) === paletteKey(def) && !!menu.anchor.closest('.palette-favorites') === sortable}
 				onClick={e => {

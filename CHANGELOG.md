@@ -1,5 +1,10 @@
 # 변경 내역
 
+## 1.27.0 (2026-12-02)
+
+- 설정 `for-websquare5.contextPaths`를 추가했습니다. 설정 화면의 **Add Item**으로 컨텍스트 경로를 한 항목씩 입력할 수 있습니다. 기존 `for-websquare5.contextPath`의 문자열과 배열도 계속 사용할 수 있습니다.
+- 화면의 `w2:require`와 프로젝트 설정에 등록된 사용자 정의 컴포넌트(UDC)를 자동으로 인식합니다. SP4에서 `as`를 생략한 선언도 참조 파일의 `pluginName`으로 인식합니다. Design에서 본문을 미리 보고, 팔레트의 **UDC** 묶음에서 클릭하거나 끌어다 넣을 수 있습니다.
+
 ## 1.26.0 (2026-12-02)
 
 - 설정 `for-websquare5.designEarlyImportList`를 추가했습니다. `config.xml`의 `earlyImportList`가 JSP처럼 서버에서 CSS를 만들어 Design 탭에 공통 CSS가 적용되지 않으면 실제 CSS 파일 목록을 적용 순서대로 지정하세요. 비워 두면 지금처럼 `earlyImportList`를 사용합니다

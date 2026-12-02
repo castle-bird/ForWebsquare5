@@ -50,7 +50,7 @@ export async function insertFromPalette(document: vscode.TextDocument, def: Comp
 		return undefined;
 	}
 	if (position === undefined) { lastPosition = picked.position; }
-	const source = await resolvePath('componentDefinitionFile', document.uri, webRoot);
+	const source = def.realType === 'udc' ? undefined : await resolvePath('componentDefinitionFile', document.uri, webRoot);
 	const sizes = source ? await loadDefaultStyles(source) : undefined;
 	if (document.version !== version) {
 		void vscode.window.showWarningMessage('고르는 사이 문서가 바뀌었습니다. 다시 눌러 주세요.');

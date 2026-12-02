@@ -146,13 +146,18 @@ export function render(node: XmlNode, defs: ComponentDef[]): ReactNode {
 
 function renderNode(node: XmlNode, defs: ComponentDef[]): ReactNode {
 	const def = defOf(node, defs);
+	if (node.udc && node.frame) {
+		return el(node, 'div', node.attrs.class ?? '', frameChildren(node.frame, defs), { 'data-wse-frame': 'udc' });
+	}
 	if (!def && node.ns === XHTML) {
 		// html·head·body는 React 19가 문서에 하나뿐인 요소로 다뤄 캔버스 밖(웹뷰 문서)에 붙이려 한다 → 정의가 없을 때(불러오는 중·정의 파일 없음) 화면이 통째로 빈다
 		const tag = localName(node.tag).toLowerCase();
 		return el(node, DOCUMENT_TAGS.has(tag) ? 'div' : tag, node.attrs.class ?? '', children(node, defs));
 	}
 	if (!def) {
-		return engineIgnores(node, defs) ? null : el(node, 'div', 'wse-unknown', children(node, defs), { 'data-tag': node.tag });
+		return engineIgnores(node, defs) ? null : el(node, 'div', 'wse-unknown', children(node, defs), {
+			'data-tag': node.frameError ? `${node.tag} — ${node.frameError}` : node.tag,
+		});
 	}
 	const type = def.realType;
 	const className = clsx(`w2${CLASS[type] ?? type}`, node.attrs.class);

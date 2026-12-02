@@ -49,6 +49,10 @@ VS Code 확장 탭(`Ctrl+Shift+X`)에서 **ForWebsquare5**를 검색해 설치�
 
 WebSquare5 교육자료의 main 파일 화면입니다. 화면과 참고 자료의 출처는 WebSquare5 교육자료입니다.
 
+### 사용자 정의 컴포넌트 넣기
+
+Design 탭 왼쪽의 팔레트를 열고 **UDC** 묶음에서 컴포넌트를 클릭하거나 캔버스로 끌어다 놓으세요. 팔레트에는 프로젝트 또는 현재 화면에 등록된 UDC가 자동으로 표시됩니다. [UDC 인식 규칙과 미리보기](docs/FEATURES.md#화면-디자이너)
+
 ## 문제 해결
 
 ### Design 탭에 공통 CSS가 적용되지 않을 때
@@ -57,14 +61,14 @@ WebSquare5 교육자료의 main 파일 화면입니다. 화면과 참고 자료�
 
 화면에서 CSS를 `/myapp/css/stylesheet.css`처럼 컨텍스트 경로(`/myapp`)를 붙여 지정했다면, 확장은 `/myapp`을 폴더 이름으로 보고 파일을 찾지 못합니다. 이때는 설정에 컨텍스트 경로를 알려 주세요.
 
-1. `Ctrl+,`로 설정을 열고 `for-websquare5.contextPath`를 검색합니다.
-2. **settings.json에서 편집**을 눌러 아래처럼 입력합니다. Eclipse 프로젝트 속성의 Context Root와 같은 값입니다.
+1. `Ctrl+,`로 설정을 열고 `for-websquare5.contextPaths`를 검색합니다.
+2. **Add Item**을 누르고 `/myapp`처럼 입력한 뒤 **OK**를 누릅니다. Eclipse 프로젝트 속성의 Context Root와 같은 값입니다.
 
 ```json
-"for-websquare5.contextPath": "/myapp"
+"for-websquare5.contextPaths": ["/myapp"]
 ```
 
-컨텍스트 경로가 여러 개면 `["/myapp", "/admin"]`처럼 배열로 입력합니다. 대소문자를 구분하며, 저장하면 열린 화면에 바로 적용됩니다.
+컨텍스트 경로가 여러 개면 항목을 더 추가합니다(`["/myapp", "/admin"]`). 대소문자를 구분하며, 저장하면 열린 화면에 바로 적용됩니다. 기존 `for-websquare5.contextPath`를 지정한 프로젝트는 같은 값을 계속 사용합니다.
 
 **기본 스킨이 적용되지 않는 경우**
 
