@@ -51,10 +51,13 @@ export async function findEngineRoot(installRoot: string, webRoot: string, skinP
 	return undefined;
 }
 
-/** 화면에 적용할 CSS 파일과 그 파일의 웹 루트(CSS url() 기준). 기본 스킨이 웹 루트에 없으면 engineRoot(설치본 엔진)에서 */
-export async function stylesheetFiles(webRoot: string, screenFile: string, screenText: string, engineRoot?: string, skinPath?: string): Promise<{ file: string; root: string }[]> {
+/** 화면에 적용할 CSS 파일과 그 파일의 웹 루트(CSS url() 기준). 기본 스킨이 웹 루트에 없으면 engineRoot(설치본 엔진)에서. 파일로 바꿀 수 없는 주소는 invalid에 */
+export async function stylesheetFiles(webRoot: string, screenFile: string, screenText: string, engineRoot?: string, skinPath?: string, designEarlyImportList?: unknown, invalid?: string[]): Promise<{ file: string; root: string }[]> {
 	const config = await stylesheetConfig(webRoot);
-	const hrefs = (config?.earlyImportList ?? '').split(',').map(s => s.trim()).filter(Boolean);
+	const designImports = Array.isArray(designEarlyImportList)
+		? designEarlyImportList.filter((href): href is string => typeof href === 'string').map(href => href.trim()).filter(Boolean)
+		: [];
+	const earlyImports = designImports.length ? designImports : (config?.earlyImportList ?? '').split(',').map(s => s.trim()).filter(Boolean);
 	let skin: { file: string; root: string } | undefined;
 	if (config?.value) {
 		const files = skinFiles(webRoot, config.value, skinPath);
@@ -65,12 +68,23 @@ export async function stylesheetFiles(webRoot: string, screenFile: string, scree
 			skin = { file: fallback, root: engineRoot };
 		}
 	}
-	for (const href of stylesheetHrefs(screenText)) {
-		hrefs.push(href);
-	}
 	const screenUrl = webPath(webRoot, screenFile);
-	const files = [...new Set(hrefs.map(h => fromWebPath(webRoot, h, screenUrl)))].filter(f => f !== skin?.file);
-	return [...skin ? [skin] : [], ...files.map(file => ({ file, root: webRoot }))];
+	const importBase = designImports.length ? '/' : screenUrl;
+	// 웹 루트 밖·외부 주소 항목은 그것만 빼고 invalid에 남긴다(나머지 CSS·스킨은 그대로 적용)
+	const toFile = (href: string, from: string) => {
+		try {
+			return [fromWebPath(webRoot, href, from)];
+		} catch {
+			invalid?.push(href);
+			return [];
+		}
+	};
+	const files = new Set([
+		...earlyImports.flatMap(href => toFile(href, importBase)),
+		...stylesheetHrefs(screenText).flatMap(href => toFile(href, screenUrl)),
+	]);
+	if (skin) { files.delete(skin.file); }
+	return [...skin ? [skin] : [], ...Array.from(files, file => ({ file, root: webRoot }))];
 }
 
 export function scopeCss(css: string, file: string, webRoot: string, toUri: (fsPath: string) => string, imports?: string[], errors?: string[], sources?: CssRuleSource[]): string {

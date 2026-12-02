@@ -145,7 +145,7 @@ suite('디자이너 편집 동기화', () => {
 		} finally { dispose(); }
 	});
 
-	test('CSS 파일 변경·저장·xml-stylesheet 변경 시 styles를 즉시 다시 보내고 무관한 CSS는 무시함', async () => {
+	test('CSS 파일·화면 참조·공통 CSS 설정 변경을 열린 화면의 styles에 반영함', async () => {
 		const fs = await import('node:fs');
 		const os = await import('node:os');
 		const webRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'ws5-css-hot-'));
@@ -160,6 +160,8 @@ suite('디자이너 편집 동기화', () => {
 		let onWatcherChange!: (uri: { fsPath: string }) => void;
 		let onSave!: (doc: { uri: { fsPath: string } }) => void;
 		let onDocChange!: (e: { document: unknown }) => void;
+		let onConfigChange!: (e: { affectsConfiguration(key: string): boolean }) => void;
+		let designImports: string[] | undefined;
 		let dispose!: () => void;
 		let styleLoadCalls = 0;
 		const ScreenSession = await loadSession({
@@ -173,8 +175,8 @@ suite('디자이너 편집 동기화', () => {
 						onDidCreate: event,
 						onDidDelete: event,
 					}),
-					onDidChangeConfiguration: event,
-					getConfiguration: () => ({ get: () => undefined }),
+					onDidChangeConfiguration: (fn: typeof onConfigChange) => { onConfigChange = fn; return disposable; },
+					getConfiguration: () => ({ get: (key: string) => key === 'designEarlyImportList' ? designImports : undefined }),
 					onDidChangeTextDocument: (fn: typeof onDocChange) => { onDocChange = fn; return disposable; },
 					onDidSaveTextDocument: (fn: typeof onSave) => { onSave = fn; return disposable; },
 				},
@@ -183,14 +185,16 @@ suite('디자이너 편집 동기화', () => {
 			'project/frames': { attachFrames: async () => {} },
 			'project/components': { annotate() {} },
 			'project/styles': {
-				stylesheetFiles: async (_root: string, _screen: string, text: string) => {
+				stylesheetFiles: async (_root: string, _screen: string, text: string, _engine?: string, _skin?: string, setting?: string[]) => {
 					styleLoadCalls++;
-					return text.includes('other.css')
-						? [{ file: usedCss, root: webRoot }, { file: otherCss, root: webRoot }]
-						: [{ file: usedCss, root: webRoot }];
+					const hrefs = new Set(setting);
+					hrefs.add('/used.css');
+					if (text.includes('other.css')) { hrefs.add('/other.css'); }
+					return Array.from(hrefs, href => ({ file: path.join(webRoot, href), root: webRoot }));
 				},
 				scopeCss: (css: string) => css,
 			},
+			'vscode/codeOptions': { affectsCodeOptions: () => false },
 			'project/modules': { udcNames: async () => new Set(), engineModules: async () => ({ files: [], failed: [] }) },
 			'project/apiDocs': { loadApiDocs: async () => ({ api: {} }) },
 			'vscode/setup': { resolvePath: async () => undefined, offerSetup() {}, onDidChangeInstall: event },
@@ -239,6 +243,18 @@ suite('디자이너 편집 동기화', () => {
 			const added = sent.filter(m => m.type === 'styles').at(-1);
 			assert.deepStrictEqual(added && added.type === 'styles' ? [...added.css] : added,
 				['.a { color: blue; }', '.x { color: gray; }'], 'xml-stylesheet 추가 시 새 CSS 반영');
+
+			for (const [setting, expected] of [
+				[['/other.css'], ['.x { color: gray; }', '.a { color: blue; }']],
+				[[], ['.a { color: blue; }', '.x { color: gray; }']],
+			]) {
+				sent.length = 0;
+				designImports = setting;
+				onConfigChange({ affectsConfiguration: key => key === 'for-websquare5.designEarlyImportList' });
+				await waitUntil(() => sent.some(m => m.type === 'styles'));
+				const changed = sent.filter(m => m.type === 'styles').at(-1);
+				assert.deepStrictEqual(changed?.type === 'styles' ? [...changed.css] : undefined, expected);
+			}
 		} finally {
 			dispose();
 			fs.rmSync(webRoot, { recursive: true, force: true });

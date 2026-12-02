@@ -164,7 +164,8 @@ export class ScreenSession {
 						void this.modules.then(this.post);
 					}
 					void this.sendDocument();
-				} else if (e.affectsConfiguration('for-websquare5.skinPath', document.uri)) {
+				} else if (e.affectsConfiguration('for-websquare5.skinPath', document.uri)
+					|| e.affectsConfiguration('for-websquare5.designEarlyImportList', document.uri)) {
 					this.reloadStyles();
 				}
 			}),
@@ -234,7 +235,9 @@ export class ScreenSession {
 	}
 
 	private loadCurrentStyles() {
+		const request = this.stylesLatest;
 		return loadStyles(this.document, this.panel.webview, this.webRoot, this.engineRoot, files => {
+			if (this.disposed || request !== this.stylesLatest) { return; }
 			this.styleFiles = new Set(files.map(normPath));
 			this.stylesLoaded = true;
 		});
@@ -373,19 +376,23 @@ export class ScreenSession {
 			void this.ensureModules().then(post);
 		};
 		// 정의가 늦으면(설치 폴더 자동 탐색·디스크가 바쁠 때) 기다리지 않고 문서부터 보여 준다. 정의가 오면 아래에서 다시 보낸다
-		this.timers.early = setTimeout(() => void this.styles.then(async s => {
-			if (this.defsNow || this.disposed) { return; }
-			this.earlySent = true;
-			void post(s);
-			void post({ type: 'definitions', defs: [], error: 'WebSquare5 컴포넌트 정의를 불러오는 중입니다…' });
-			await this.sendDocument();
-			startSecondary();
-		}), 1000);
-		void Promise.all([this.definitions, this.styles]).then(async ([d, s]) => {
+		this.timers.early = setTimeout(() => {
+			const styles = this.styles;
+			void styles.then(async s => {
+				if (this.defsNow || this.disposed) { return; }
+				this.earlySent = true;
+				if (this.styles === styles) { void post(s); }
+				void post({ type: 'definitions', defs: [], error: 'WebSquare5 컴포넌트 정의를 불러오는 중입니다…' });
+				await this.sendDocument();
+				startSecondary();
+			});
+		}, 1000);
+		const styles = this.styles;
+		void Promise.all([this.definitions, styles]).then(async ([d, s]) => {
 			clearTimeout(this.timers.early);
 			this.timers.early = undefined;
 			void post({ type: 'definitions', ...d });
-			void post(s);
+			if (this.styles === styles) { void post(s); }
 			await this.sendDocument();
 			startSecondary();
 		});

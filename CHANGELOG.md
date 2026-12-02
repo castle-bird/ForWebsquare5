@@ -1,5 +1,10 @@
 # 변경 내역
 
+## 1.26.0 (2026-12-02)
+
+- 설정 `for-websquare5.designEarlyImportList`를 추가했습니다. `config.xml`의 `earlyImportList`가 JSP처럼 서버에서 CSS를 만들어 Design 탭에 공통 CSS가 적용되지 않으면 실제 CSS 파일 목록을 적용 순서대로 지정하세요. 비워 두면 지금처럼 `earlyImportList`를 사용합니다
+- 공통 CSS 목록·`<?xml-stylesheet?>`에 웹 루트 밖·외부 주소가 있으면 그 항목만 빼고 나머지 CSS와 기본 스킨은 그대로 적용합니다. 빠진 항목은 "CSS를 읽지 못함"에 표시합니다
+
 ## 1.25.0 (2026-12-01)
 
 - `websquare/config.xml`의 기본 스킨 CSS를 `websquare/_websquare_/skin`에 없으면 `websquare/skin`에서도 찾습니다. 기본 스킨을 `websquare/skin`에 둔 프로젝트도 Design 탭에 스킨이 적용됩니다

@@ -125,8 +125,9 @@ export function registerContextPaths(context: vscode.ExtensionContext): void {
 export async function loadStyles(document: vscode.TextDocument, webview: vscode.Webview, webRoot: string, engineRoot?: string, onFiles?: (files: string[]) => void): Promise<Extract<ToWebview, { type: 'styles' }>> {
 	const css: string[] = [], rules: CssRuleSource[] = [], imports: string[] = [], failed: string[] = [], broken: string[] = [];
 	try {
-		const skinPath = vscode.workspace.getConfiguration('for-websquare5', document.uri).get<string>('skinPath');
-		const files = await stylesheetFiles(webRoot, document.uri.fsPath, document.getText(), engineRoot, skinPath);
+		const settings = vscode.workspace.getConfiguration('for-websquare5', document.uri);
+		const files = await stylesheetFiles(webRoot, document.uri.fsPath, document.getText(), engineRoot,
+			settings.get<string>('skinPath'), settings.get('designEarlyImportList'), failed);
 		onFiles?.(files.map(f => f.file));
 		const texts = await Promise.all(files.map(({ file }) => readFile(file, 'utf8').catch(() => undefined)));
 		const toUri = (p: string) => webview.asWebviewUri(vscode.Uri.file(p)).toString();

@@ -260,6 +260,35 @@ suite('Engine modules', () => {
 		assert.deepStrictEqual(await engineModules(webRoot), { files: [{ path: '/js/common.js', text: 'window.app = {};' }], failed: ['/js/missing.js'] });
 	});
 
+	test('Design 공통 CSS 설정이 있을 때만 earlyImportList를 교체함', async () => {
+		const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ws5-design-css-'));
+		try {
+			const websquare = path.join(root, 'websquare');
+			fs.mkdirSync(websquare);
+			fs.writeFileSync(path.join(websquare, 'config.xml'), '<WebSquare><stylesheet value="skin.css" earlyImportList="common.css,/css/base.css"/></WebSquare>');
+			const screen = path.join(root, 'views', 'main.xml');
+			const xml = '<?xml-stylesheet type="text/css" href="screen.css"?>';
+			const skin = path.join(websquare, '_websquare_', 'skin', 'skin.css');
+			const screenCss = path.join(root, 'views', 'screen.css');
+			const original = [skin, path.join(root, 'views', 'common.css'), path.join(root, 'css', 'base.css'), screenCss];
+			useContextPaths(webRoot => webRoot === root ? ['/app'] : []);
+			for (const setting of [undefined, [], [' ']]) {
+				const files = await stylesheetFiles(root, screen, xml, undefined, undefined, setting);
+				assert.deepStrictEqual(files.map(({ file }) => file), original);
+			}
+			const invalid: string[] = [];
+			const files = await stylesheetFiles(root, screen, xml, undefined, undefined, [
+				' /app/css/layout.css ', 'http://cdn/x.css', 'css/theme.css', '/css/layout.css',
+			], invalid);
+			assert.deepStrictEqual(files, [skin, path.join(root, 'css', 'layout.css'), path.join(root, 'css', 'theme.css'), screenCss]
+				.map(file => ({ file, root })));
+			assert.deepStrictEqual(invalid, ['http://cdn/x.css'], '잘못된 항목만 빼고 나머지는 적용');
+		} finally {
+			useContextPaths(() => []);
+			fs.rmSync(root, { recursive: true, force: true });
+		}
+	});
+
 	test('기본 스킨: 웹 루트에 없으면 요청한 CSS 파일이 있는 최신 엔진에서 가져옴', async () => {
 		const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ws5-skin-'));
 		const webRoot = path.join(dir, 'web'), install = path.join(dir, 'eclipse');
