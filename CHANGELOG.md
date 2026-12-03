@@ -1,5 +1,12 @@
 # 변경 내역
 
+## 1.28.0 (2026-12-03)
+
+- Eclipse 프로젝트에 Studio의 UDC 등록부(`.settings/udc/udc.xml`)가 있으면 아직 화면에 선언하지 않은 UDC를 팔레트의 **프로젝트 UDC** 묶음에 보여 줍니다. 넣으면 화면 `<head>` 끝에 `<w2:require src="…">`를 함께 추가하며, 한 번의 실행 취소로 둘 다 되돌립니다. 태그 이름은 참조 XML 본문의 `pluginName`을 따르고, 표시 이름이 다르면 `표시 이름 (태그 이름)`으로 보여 줍니다
+- 이미 선언된 UDC는 Property 탭에 등록부의 속성 목록을 보여 줍니다
+- Design 캔버스에서 UDC를 더블클릭하면 wframe처럼 참조 XML을 디자이너 새 탭으로 엽니다
+- `w2:anchor`를 엔진과 같은 구조로 그립니다. `outerDiv`가 `true`이거나 생략되면 `div.w2anchor` 안에 `a`를, `false`면 `a.w2anchor2` 한 겹을 그려 `.btn a` 같은 프로젝트 CSS가 Design 탭에도 적용됩니다
+
 ## 1.27.0 (2026-12-02)
 
 - 설정 `for-websquare5.contextPaths`를 추가했습니다. 설정 화면의 **Add Item**으로 컨텍스트 경로를 한 항목씩 입력할 수 있습니다. 기존 `for-websquare5.contextPath`의 문자열과 배열도 계속 사용할 수 있습니다.

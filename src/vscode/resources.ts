@@ -10,7 +10,7 @@ import { contextPathsOf, fromWebPath, useContextPaths } from '../project/paths';
 import { detectContextPaths } from '../project/contextPath';
 import { findWebImages } from '../project/images';
 import { resolveStyleUrls, scopeCss, stylesheetFiles } from '../project/styles';
-import { attachFrames, type UdcFiles } from '../project/frames';
+import { attachFrames, projectUdcList, registryUdcs, type UdcFiles } from '../project/frames';
 import { engineModules } from '../project/modules';
 import { loadComponents, type ComponentDef } from '../project/components';
 import { offerSetup, resolvePath } from './setup';
@@ -24,7 +24,9 @@ export async function documentMessage(document: vscode.TextDocument, webview: vs
 		const root = parseXml(base.text);
 		const body = root ? scriptBody(base.text, root) : 'XML을 읽지 못했습니다.';
 		const script = typeof body === 'string' ? { text: '', note: body } : { text: body.text };
-		const names = root ? [...await attachFrames(root, document.uri.fsPath, webRoot, defs, udcs)] : [];
+		const [declared, registry] = root ? await Promise.all([attachFrames(root, document.uri.fsPath, webRoot, defs, udcs), registryUdcs(webRoot).catch(() => [])]) : [];
+		const names = declared ? [...declared.keys()] : [];
+		const projectUdcs = registry && projectUdcList(registry, declared!);
 		const frames: Record<number, { frame?: XmlNode; frameError?: string }> = {};
 		const urls: Record<number, string> = {};
 		const styleUrls: Record<number, string> = {};
@@ -60,6 +62,7 @@ export async function documentMessage(document: vscode.TextDocument, webview: vs
 		return {
 			...base, script,
 			...names.length && { udcs: names },
+			...projectUdcs?.length && { projectUdcs },
 			...Object.keys(frames).length && { frames },
 			...Object.keys(urls).length && { urls },
 			...Object.keys(styleUrls).length && { styleUrls },

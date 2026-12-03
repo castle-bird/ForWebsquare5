@@ -2,7 +2,7 @@ import { Activity, Suspense, lazy as lazyComponent, useEffect, useMemo, useRef, 
 import { createRoot } from 'react-dom/client';
 import { Group, Panel, Separator, usePanelRef } from 'react-resizable-panels';
 import type { SettingsMenuItem, ToWebview } from '../core/protocol';
-import { defOf, isWs, nodeAt, pathTo, type XmlNode } from '../core/xmlModel';
+import { defOf, isWs, localName, nodeAt, pathTo, type XmlNode } from '../core/xmlModel';
 import { DATA_KINDS, modelParts, type DataKind } from '../core/data';
 
 import { Canvas } from './design/canvas';
@@ -38,7 +38,7 @@ import { canMerge, canUnmerge, gridOfCells, post, targets, useEditorStore } from
 import { wrapProblem } from '../core/wrap';
 import { isMergeCell } from '../core/merge';
 import { inScreenBody } from '../core/paste';
-import { insertTarget } from '../core/palette';
+import { insertTarget, udcDef } from '../core/palette';
 import '@vscode/codicons/dist/codicon.css';
 // ERD 그림(늦게 불러오는 ui/usedTablesDiagram.tsx)의 스타일: CSS는 웹뷰 HTML이 webview.css 하나만 불러오므로 여기서 묶는다
 import '@xyflow/react/dist/style.css';
@@ -378,7 +378,7 @@ function App() {
 								{paletteOpen && <Separator key="palette-resizer" className="resizer" />}
 								<Panel key="design-canvas" id="design-canvas" minSize={100}><div className="design-canvas">
 									{styles?.error && <p className="warning" title={styles.error}>{styles.error}</p>}
-									<Canvas body={body} dataCollection={dataCollection} defs={defs.defs} udcs={doc?.udcs} sheets={styles?.css} styleRules={styles?.rules} selected={selected} extra={extra} onSelect={setSelected} onEditText={editText}
+									<Canvas body={body} dataCollection={dataCollection} defs={defs.defs} udcs={doc?.udcs} projectUdcs={doc?.projectUdcs} sheets={styles?.css} styleRules={styles?.rules} selected={selected} extra={extra} onSelect={setSelected} onEditText={editText}
 										onSelectCells={(primary, cells) => useEditorStore.setState({ selected: primary, extra: cells.filter(i => i !== primary) })}
 										onMove={move} onEditAttr={editAttr} onOpenFrame={openFrame} onOpenEditor={openEditor} onBindRef={bindRefTo} onContextMenu={canvasContext}
 										onInsertComponent={(drag, index, position) => post({ type: 'insertComponent', ...drag, index, position })}
@@ -415,7 +415,7 @@ function App() {
 				<div className="right-panel-content" data-panel-font={panelFont} inert={!rightOpen}>
 				<Group orientation="vertical">
 					<Panel className="right-panel-top" panelRef={rightTopPanel} defaultSize="50%" minSize={120} collapsible collapsedSize={34} onResize={syncRightSplit}>
-						<PropertyPane node={node} def={node && defOf(node, defs?.defs)} choices={cellIds || classNames.length ? { ...cellIds && { id: cellIds }, ...classNames.length && { class: classNames } } : undefined} warning={defs?.error} designVisible={shownTab === 'Design'}
+						<PropertyPane node={node} def={node && (node.udc ? udcDef(localName(node.tag), doc?.projectUdcs?.find(p => p.name === localName(node.tag) && !p.require)) : defOf(node, defs?.defs))} choices={cellIds || classNames.length ? { ...cellIds && { id: cellIds }, ...classNames.length && { class: classNames } } : undefined} warning={defs?.error} designVisible={shownTab === 'Design'}
 							maximized={rightSplit === 'top'} collapsed={rightSplit === 'bottom'} onToggleMaximize={() => toggleRightMax('top')} onPickImage={openImagePicker}
 							onEdit={editSelected} onScript={eventName => node && openEventHandler(node, eventName)} />
 					</Panel>

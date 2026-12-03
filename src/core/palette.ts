@@ -1,9 +1,9 @@
-import type { ComponentDef } from './protocol';
-import { eolOf, indentUnit, type TextEdit } from './edit';
+import type { ComponentDef, ProjectUdc } from './protocol';
+import { eolOf, escape, indentUnit, type TextEdit } from './edit';
 import { insertNode, isContainer, type InsertPosition } from './paste';
 import { gridColumnXml } from './grid';
 import { setStyle } from './style';
-import { isWs, localName, nsPrefix, uniqueId, usedIds, VALID_ID, WEBSQUARE_NS, XFORMS_NS, type XmlNode } from './xmlModel';
+import { isWs, kid, localName, nsPrefix, uniqueId, usedIds, VALID_ID, WEBSQUARE_NS, XFORMS_NS, type XmlNode } from './xmlModel';
 
 export const paletteKey = (def: Pick<ComponentDef, 'id' | 'ns' | 'realType'>) => JSON.stringify([def.ns, def.id, def.realType]);
 
@@ -13,21 +13,46 @@ const isBody = (n: XmlNode) => localName(n.tag) === 'body';
 
 const DATA_TYPE = /^(alias)?(linked)?data(map|list)$/i;
 
-export function paletteDefs(defs: ComponentDef[], udcs: readonly string[] = []): ComponentDef[] {
+/** 아직 화면에 선언(w2:require)하지 않은 등록부 UDC 묶음 */
+export const PROJECT_UDC = '프로젝트 UDC';
+
+/** UDC 정의: 등록부 정보가 있으면 표시 이름(태그 이름 병기)·속성 목록, 아직 선언하지 않았으면 묶음과 설명(src)을 따로 */
+export const udcDef = (id: string, info?: ProjectUdc): ComponentDef => ({
+	id, ns: WEBSQUARE_NS, realType: 'udc', category: info?.require ? PROJECT_UDC : 'UDC', parents: [], bases: [], events: [],
+	display: info && info.display !== id ? `${info.display} (${id})` : id, description: info?.require, properties: info?.properties ?? [],
+});
+
+export function paletteDefs(defs: ComponentDef[], udcs: readonly string[] = [], projectUdcs: readonly ProjectUdc[] = []): ComponentDef[] {
 	const entries = defs.filter(d => !d.hidden && d.category && d.display && !d.parents.length && d.realType !== 'body' && !DATA_TYPE.test(d.realType));
-	if (!udcs.length) { return entries; }
+	if (!udcs.length && !projectUdcs.length) { return entries; }
 	const engineNames = new Set(defs.filter(d => d.ns === WEBSQUARE_NS).map(d => d.id));
-	for (const id of new Set(udcs)) {
+	const declared = new Set(udcs);
+	for (const id of declared) {
 		if (VALID_ID.test(id) && !engineNames.has(id)) {
-			entries.push({ id, ns: WEBSQUARE_NS, realType: 'udc', display: id, category: 'UDC', parents: [], bases: [], properties: [], events: [] });
+			entries.push(udcDef(id, projectUdcs.find(p => p.name === id && !p.require)));
+		}
+	}
+	for (const p of projectUdcs) {
+		if (p.require && VALID_ID.test(p.name) && !engineNames.has(p.name) && !declared.has(p.name)) {
+			entries.push(udcDef(p.name, p));
 		}
 	}
 	return entries;
 }
 
 /** 웹뷰가 보낸 컴포넌트(id·ns·realType)에 맞는 팔레트 정의 */
-export const findPaletteDef = (defs: ComponentDef[], component: Pick<ComponentDef, 'id' | 'ns' | 'realType'> | undefined, udcs?: readonly string[]) =>
-	component && paletteDefs(defs, udcs).find(d => paletteKey(d) === paletteKey(component));
+export const findPaletteDef = (defs: ComponentDef[], component: Pick<ComponentDef, 'id' | 'ns' | 'realType'> | undefined, udcs?: readonly string[], projectUdcs?: readonly ProjectUdc[]) =>
+	component && paletteDefs(defs, udcs, projectUdcs).find(d => paletteKey(d) === paletteKey(component));
+
+/** head 맨 끝에 UDC 선언 `<w2:require src>`를 더하는 편집(Studio와 같은 자리) */
+export function udcRequire(text: string, root: XmlNode, src: string): TextEdit {
+	const head = kid(root, 'head'), last = head?.children.at(-1);
+	const p = nsPrefix(root, WEBSQUARE_NS);
+	if (!last || p === undefined) {
+		throw new Error('화면 head가 없거나 비어 있어 UDC 선언(w2:require)을 넣을 수 없습니다.');
+	}
+	return insertNode(text, last, 'after', `<${p}require src="${escape(src, '"')}"></${p}require>`);
+}
 
 export function matchPalette(defs: ComponentDef[], query: string): ComponentDef[] {
 	const words = query.toLowerCase().split(/\s+/).filter(Boolean);

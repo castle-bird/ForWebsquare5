@@ -1,7 +1,7 @@
 import * as vscode from 'vscode';
 import type { ComponentDef } from '../core/protocol';
 import type { InsertPosition } from '../core/paste';
-import { insertComponent, insertPositions, insertTarget, paletteKey, INSERT_POSITION_LABELS } from '../core/palette';
+import { insertComponent, insertPositions, insertTarget, paletteKey, udcRequire, INSERT_POSITION_LABELS } from '../core/palette';
 import { parseXml, pathTo } from '../core/xmlModel';
 import { errorMessage } from '../core/errors';
 import { loadDefaultStyles } from '../project/components';
@@ -29,7 +29,8 @@ export const reorderPaletteFavorites = (globalState: vscode.Memento, order: stri
 
 let lastPosition: InsertPosition = 'inside';
 
-export async function insertFromPalette(document: vscode.TextDocument, def: ComponentDef, selected: number | undefined, webRoot?: string, position?: InsertPosition, expectedVersion = document.version): Promise<string | undefined> {
+/** requireSrc: 아직 선언하지 않은 등록부 UDC면 head에 같은 편집으로 w2:require를 더한다(Undo 한 번) */
+export async function insertFromPalette(document: vscode.TextDocument, def: ComponentDef, selected: number | undefined, webRoot?: string, position?: InsertPosition, expectedVersion = document.version, requireSrc?: string): Promise<string | undefined> {
 	const version = expectedVersion;
 	if (document.version !== version) { return undefined; }
 	const text = document.getText();
@@ -58,7 +59,8 @@ export async function insertFromPalette(document: vscode.TextDocument, def: Comp
 	}
 	try {
 		const { edit, id } = insertComponent(text, root, target, picked.position, def, sizes?.get(def.realType));
-		return await applyTextEdits(document, [edit]) ? id : undefined;
+		const edits = requireSrc === undefined ? [edit] : [udcRequire(text, root, requireSrc), edit];
+		return await applyTextEdits(document, edits) ? id : undefined;
 	} catch (e) {
 		void vscode.window.showErrorMessage(`${name} 넣기 실패: ${errorMessage(e)}`);
 		return undefined;

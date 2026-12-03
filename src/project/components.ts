@@ -9,7 +9,10 @@ import { cached, findDirs, numeric } from './paths';
 
 export { annotate, type ComponentDef };
 
-export function parseComponents(xml: string): ComponentDef[] {
+export const parseComponents = (xml: string): ComponentDef[] => readComponents(xml).map(c => c.def);
+
+/** 정의 파일 형식(<WebSquare><components><component>)의 컴포넌트: 원래 속성(attrs)과 정의 */
+export function readComponents(xml: string): { attrs: Record<string, string>; def: ComponentDef }[] {
 	const doc = parseDocument(xml, { xmlMode: true });
 	const list = (n: Element | undefined, name: string) => {
 		const c = n && childTags(n).find(e => e.name === name);
@@ -19,7 +22,7 @@ export function parseComponents(xml: string): ComponentDef[] {
 	if (!root) {
 		throw new Error('<WebSquare> 정의 파일이 아닙니다.');
 	}
-	return list(root, 'components').filter(c => c.name === 'component').map(c => ({
+	return list(root, 'components').filter(c => c.name === 'component').map(c => ({ attrs: c.attribs, def: {
 		id: c.attribs.id,
 		ns: c.attribs.namespaceURI ?? '',
 		realType: c.attribs.realType ?? '',
@@ -45,7 +48,7 @@ export function parseComponents(xml: string): ComponentDef[] {
 			const name = signature.replace(/\(.*$/, '');
 			return { name, signature, description: signature === name ? e.attribs.description ?? '' : `${signature}\n${e.attribs.description ?? ''}` };
 		}),
-	}));
+	} }));
 }
 
 export const isDefinitionDir = (dir: string, names: string[]): boolean =>

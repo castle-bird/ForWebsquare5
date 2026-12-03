@@ -11,7 +11,7 @@ import { findWebImages } from '../project/images';
 import { detectContextPaths } from '../project/contextPath';
 import { contextPaths, screenContext, splitContext, toWebPath, withContext } from '../core/webPath';
 import { engineModules } from '../project/modules';
-import { attachFrames, configUdcs } from '../project/frames';
+import { attachFrames, configUdcs, projectUdcList, registryUdcs } from '../project/frames';
 import { decodeXml, xmlEncoding } from '../project/encoding';
 import { cleanSample, findApiDocs, isApiDocsDir, loadApiDocs, parseApiEvents, parseApiMethods } from '../project/apiDocs';
 import { SCREEN, DEFS } from './helpers';
@@ -262,13 +262,49 @@ suite('UDC 선언', () => {
 				<w2:require as="named" type="page" src="alias.xml"/>
 			</head><body><w2:widget/><w2:named/><w2:globalWidget/><w2:legacy/><w2:unknown/></body></html>`)!;
 			const names = await attachFrames(root, path.join(webRoot, 'main.xml'), webRoot, [], registered);
-			assert.deepStrictEqual([...names], ['legacy', 'widget', 'globalWidget', 'named']);
+			assert.deepStrictEqual([...names.keys()], ['legacy', 'widget', 'globalWidget', 'named']);
 			const nodes = kid(root, 'body')!.children;
 			assert.deepStrictEqual(nodes.map(node => node.udc), [true, true, true, true, undefined]);
 			assert.deepStrictEqual(nodes.map(node => node.frame?.children[0].attrs.id), ['local', 'alias', 'global', undefined, undefined]);
 		} finally {
 			useContextPaths(() => []);
 			fs.rmSync(webRoot, { recursive: true, force: true });
+		}
+	});
+
+	test('프로젝트 등록부: pluginName을 이름으로, 중복·못 찾은 항목 제외, 선언된 파일은 컨텍스트 경로를 떼고 비교', async () => {
+		const project = fs.mkdtempSync(path.join(os.tmpdir(), 'ws5-udc-registry-'));
+		const webRoot = path.join(project, 'WebContent');
+		try {
+			fs.mkdirSync(path.join(webRoot, 'websquare'), { recursive: true });
+			fs.mkdirSync(path.join(project, '.settings', 'udc'), { recursive: true });
+			fs.writeFileSync(path.join(project, '.project'), '');
+			fs.writeFileSync(path.join(webRoot, 'websquare', 'config.xml'), '<WebSquare/>');
+			const udc = (name: string) => `<html xmlns:xf="http://www.w3.org/2002/xforms"><body><xf:group pluginName="${name}"/></body></html>`;
+			for (const [file, name] of [['a.xml', 'udcA'], ['b.xml', 'udcRenamed'], ['c.xml', 'udcC'], ['d.xml', 'udcD']]) {
+				fs.writeFileSync(path.join(webRoot, file), udc(name));
+			}
+			const component = (id: string, src: string, extra = ' udcComponent="true"') => `<component id="${id}" display="${id}Label" displaySrc="${src}"${extra}>
+				<properties><property name="dataMap" maincategory="Basic" description="d"/></properties></component>`;
+			fs.writeFileSync(path.join(project, '.settings', 'udc', 'udc.xml'), `<WebSquare><components>
+				${component('udcA', '/app/a.xml')}${component('udcA', '/app/a.xml')}
+				${component('udcB', '/b.xml')}${component('udcC', '/app/c.xml')}${component('udcD', '/d.xml')}
+				${component('missing', '/none.xml')}${component('engineOnly', '/a.xml', '')}
+			</components></WebSquare>`);
+			useContextPaths(root => root === webRoot ? ['/app'] : []);
+			const registry = await registryUdcs(webRoot);
+			assert.deepStrictEqual(registry.map(r => [r.name, r.display, r.src, r.properties.map(p => p.name)]), [
+				['udcA', 'udcALabel', '/app/a.xml', ['dataMap']], ['udcRenamed', 'udcBLabel', '/b.xml', ['dataMap']],
+				['udcC', 'udcCLabel', '/app/c.xml', ['dataMap']], ['udcD', 'udcDLabel', '/d.xml', ['dataMap']],
+			], 'id 중복·파일 없음·udcComponent 아님 제외, 태그 이름은 pluginName');
+			// 화면: a.xml을 /a.xml로(컨텍스트 경로 없이) 선언, c.xml은 다른 이름(as)으로, udcD는 같은 이름의 다른 파일
+			const declared = new Map([['udcA', path.join(webRoot, 'a.xml')], ['aliasC', path.join(webRoot, 'c.xml')], ['udcD', path.join(webRoot, 'other.xml')]]);
+			assert.deepStrictEqual(projectUdcList(registry, declared).map(p => [p.name, p.display, p.properties.length, p.require]), [
+				['udcA', 'udcALabel', 1, undefined], ['udcRenamed', 'udcBLabel', 0, '/b.xml'],
+			]);
+		} finally {
+			useContextPaths(() => []);
+			fs.rmSync(project, { recursive: true, force: true });
 		}
 	});
 });

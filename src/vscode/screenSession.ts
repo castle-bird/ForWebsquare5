@@ -1,15 +1,15 @@
 // 디자이너 화면 하나(웹뷰 패널 하나)의 수명: 리소스 읽기·문서 보내기·Git 기준·편집 대기열·웹뷰 메시지 처리
 import * as path from 'node:path';
 import * as vscode from 'vscode';
-import { nodeAt, parseXml } from '../core/xmlModel';
+import { localName, nodeAt, parseXml, WEBSQUARE_NS } from '../core/xmlModel';
 import { editableScript } from '../core/edit';
 import { errorMessage } from '../core/errors';
 import { stylesheetHrefs } from '../core/style';
 import type { NodeEdit } from '../core/nodeEdit';
-import type { CodeTarget, SettingsMenuItem, ToExtension, ToWebview } from '../core/protocol';
+import type { CodeTarget, ProjectUdc, SettingsMenuItem, ToExtension, ToWebview } from '../core/protocol';
 import { ENGINE_PAGE, splitContext } from '../core/webPath';
 import { GENERATED_DIRS, contextPathsOf, fromWebPath, serial } from '../project/paths';
-import { configUdcs, resolveSrc, type UdcFiles } from '../project/frames';
+import { configUdcs, declaredUdcs, resolveSrc, type UdcFiles } from '../project/frames';
 import { loadApiDocs } from '../project/apiDocs';
 import type { ComponentDef } from '../project/components';
 import { warmWpack } from '../project/wpack';
@@ -22,7 +22,7 @@ import { UsedTablesStore, type TablesMessage } from './tables';
 import { saveTabOrder, tabOrder } from './linkTabs';
 import { blameOn, jsApiFavorites, jsApiPanelFileOn, jsApiPanelOn, jsApiWidth, minimapOn, onBlameToggled, panelFont, reorderJsApiFavorites, saveBlame, saveJsApiFavorite, saveJsApiPanel, saveJsApiPanelFile, saveJsApiWidth, saveMinimap, savePanelFont, saveAnimation, saveTabPosition, animationOn, tabPosition } from './viewSettings';
 import { linkIdOf } from '../core/links';
-import { findPaletteDef } from '../core/palette';
+import { findPaletteDef, PROJECT_UDC } from '../core/palette';
 import { codeTheme, saveCustomizations } from './codeTheme';
 import { affectsCodeOptions, codeOptions } from './codeOptions';
 import { blameFeed, blameText, onGitChange, stagedText } from './gitBase';
@@ -80,7 +80,7 @@ export class ScreenSession {
 	private modules?: ReturnType<typeof loadModules>;
 	private secondaryStarted = false;
 	private udcs: Promise<UdcFiles>;
-	private paletteUdcs?: { version: number; names: string[] };
+	private paletteUdcs?: { version: number; names: string[]; project?: ProjectUdc[] };
 	/** 문서 보내기는 wframe 화면 읽기 등으로 걸리는 시간이 다르다: 늦게 끝난 옛 요청이 새 문서를 덮지 않게 마지막 요청만 보낸다 */
 	private latest = 0;
 	/** 변경 표시 기준(Git 스테이지 내용): Source는 화면 XML 전체, Script는 그 안의 Script 본문. 바뀐 것만 보낸다 */
@@ -280,7 +280,7 @@ export class ScreenSession {
 		const defs = this.defsNow ?? (this.earlySent ? [] : (await this.definitions).defs);
 		const msg = await documentMessage(this.document, this.panel.webview, this.webRoot, defs, await this.udcs);
 		if (request === this.latest && msg.version === this.document.version) {
-			this.paletteUdcs = msg.udcs?.length ? { version: msg.version, names: msg.udcs } : undefined;
+			this.paletteUdcs = msg.udcs?.length || msg.projectUdcs?.length ? { version: msg.version, names: msg.udcs ?? [], project: msg.projectUdcs } : undefined;
 			await this.post(msg);
 		}
 	}
@@ -441,16 +441,17 @@ export class ScreenSession {
 		reorderPaletteFavorites: msg => this.savePalette(Array.isArray(msg.keys) && msg.keys.every(key => typeof key === 'string')
 			? reorderPaletteFavorites(this.host.globalState, msg.keys) : Promise.resolve()),
 		setPaletteFavorite: msg => this.savePalette(this.definitions.then(({ defs }) => {
-			const def = findPaletteDef(defs, msg.component, this.paletteUdcs?.names);
+			const def = findPaletteDef(defs, msg.component, this.paletteUdcs?.names, this.paletteUdcs?.project);
 			return def && typeof msg.favorite === 'boolean' ? savePaletteFavorite(this.host.globalState, def, msg.favorite) : undefined;
 		})),
 		insertComponent: msg => {
 			void this.queue('source', async () => {
 				const { defs } = await this.definitions;
-				const names = this.paletteUdcs?.version === msg.version ? this.paletteUdcs.names : undefined;
-				const def = findPaletteDef(defs, msg.component, names);
+				const udcs = this.paletteUdcs?.version === msg.version ? this.paletteUdcs : undefined;
+				const def = findPaletteDef(defs, msg.component, udcs?.names, udcs?.project);
 				if (def && msg.version === this.document.version) {
-					const id = await insertFromPalette(this.document, def, msg.index, this.webRoot, msg.position, msg.version);
+					const require = def.category === PROJECT_UDC ? udcs?.project?.find(p => p.name === def.id)?.require : undefined;
+					const id = await insertFromPalette(this.document, def, msg.index, this.webRoot, msg.position, msg.version, require);
 					if (id) { await this.post({ type: 'select', id }); }
 				} else {
 					void vscode.window.showWarningMessage(def ? '문서가 바뀌었습니다. 다시 넣어 주세요.' : '팔레트 컴포넌트 정의를 찾지 못했습니다.');
@@ -476,7 +477,7 @@ export class ScreenSession {
 			void this.browserPreview.open(msg).catch(e => vscode.window.showErrorMessage(`브라우저로 열기 실패: ${errorMessage(e)}`));
 		},
 		updateBrowserPreview: msg => this.browserPreview.update(msg),
-		openFrame: msg => void openFrame(this.document, msg.index, this.webRoot),
+		openFrame: msg => void this.udcs.then(udcs => openFrame(this.document, msg.index, this.webRoot, udcs)),
 		openAction: msg => {
 			// 컨텍스트 경로가 붙은 주소(/myapp/user/list.do)는 떼고 Controller 매핑과 맞춘다
 			const action = splitContext(msg.action.trim(), contextPathsOf(this.webRoot)).path;
@@ -566,13 +567,17 @@ export class ScreenSession {
 	}
 }
 
-export async function openFrame(document: vscode.TextDocument, index: number, webRoot?: string): Promise<void> {
+/** wframe·content는 src, UDC는 선언(config.xml + 화면 head require)의 참조 파일을 디자이너로 연다 */
+export async function openFrame(document: vscode.TextDocument, index: number, webRoot?: string, configUdcs: UdcFiles = new Map()): Promise<void> {
 	const root = parseXml(document.getText());
-	const src = (root && nodeAt(root, index))?.attrs.src;
-	const target = src && await resolveSrc(src, document.uri.fsPath, webRoot);
+	const node = root && nodeAt(root, index);
+	const name = node ? localName(node.tag) : '';
+	const udcs = node?.ns === WEBSQUARE_NS ? await declaredUdcs(root!, document.uri.fsPath, webRoot, configUdcs) : undefined;
+	const src = node?.attrs.src;
+	const target = udcs?.has(name) ? udcs.get(name) : src && await resolveSrc(src, document.uri.fsPath, webRoot);
 	if (target) {
 		await vscode.commands.executeCommand('vscode.openWith', vscode.Uri.file(target), VIEW_TYPE, { preview: false });
 	} else {
-		void vscode.window.showWarningMessage(src ? `연결 화면을 찾지 못했습니다: ${src}` : '연결된 화면(src)이 없습니다.');
+		void vscode.window.showWarningMessage(udcs?.has(name) ? `UDC 파일을 찾지 못했습니다: ${name}` : src ? `연결 화면을 찾지 못했습니다: ${src}` : '연결된 화면(src)이 없습니다.');
 	}
 }

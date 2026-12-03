@@ -48,7 +48,7 @@ suite('디자이너 편집 동기화', () => {
 				window: { showErrorMessage() {}, showWarningMessage() {} },
 			},
 			'project/frames': {
-				configUdcs: async () => new Map(),
+				configUdcs: async () => new Map(), registryUdcs: async () => [], projectUdcList: () => [],
 				attachFrames: async () => { if (blockFrames) { frameStarted = true; await frames; } return new Set(['projectWidget']); },
 			},
 			'project/components': { annotate() {} },
@@ -117,7 +117,7 @@ suite('디자이너 편집 동기화', () => {
 				workspace: { createFileSystemWatcher: () => ({ ...disposable, onDidChange: event, onDidCreate: event, onDidDelete: event }), onDidChangeConfiguration: event, onDidChangeTextDocument: event, onDidSaveTextDocument: event },
 				window: { showErrorMessage() {}, showWarningMessage() {} },
 			},
-			'project/frames': { configUdcs: async () => new Map(), attachFrames: async () => new Set() },
+			'project/frames': { configUdcs: async () => new Map(), registryUdcs: async () => [], projectUdcList: () => [], attachFrames: async () => new Set() },
 			'project/components': { annotate() {} },
 			'project/styles': { stylesheetFiles: async () => [] },
 			'project/modules': { engineModules: async () => { events.push('engineModules'); return { files: [], failed: [] }; } },
@@ -193,7 +193,7 @@ suite('디자이너 편집 동기화', () => {
 				},
 				window: { showErrorMessage() {}, showWarningMessage() {} },
 			},
-			'project/frames': { configUdcs: async () => new Map(), attachFrames: async () => new Set() },
+			'project/frames': { configUdcs: async () => new Map(), registryUdcs: async () => [], projectUdcList: () => [], attachFrames: async () => new Set() },
 			'project/components': { annotate() {} },
 			'project/styles': {
 				stylesheetFiles: async (_root: string, _screen: string, text: string, _engine?: string, _skin?: string, setting?: string[]) => {

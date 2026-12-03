@@ -866,4 +866,17 @@ export default async function ({ page, pickProperty, clickTab }) {
 		// 실제 VS Code처럼 문서 버전은 올라가기만 한다(편집기는 더 높은 버전만 받는다)
 		await page.evaluate(() => window.send({ ...window.initialDocument, version: 200 }));
 		console.log('Data: 생성 직후 팝업·행 추가·확인·다중 팝업 동시 표시·배경 상호작용 passed');
+		// anchor: 엔진처럼 outerDiv(기본 true)는 div.w2anchor(id·style) 안에 a, false는 a.w2anchor2 한 겹. 안쪽 링크를 눌러도 이동하지 않는다
+		await page.evaluate(() => {
+			window.send({ type: 'definitions', defs: [...window.testDefs, { id: 'anchor', ns: 'urn:test', realType: 'anchor', parents: [], bases: [], properties: [], events: [] }] });
+			window.send({ type: 'document', version: 300, script: { text: '' },
+				text: '<html xmlns:w2="urn:test"><body><w2:anchor id="a1" class="btn" style="width:80px" title="찾기" label="검색"/><w2:anchor id="a2" class="btn" outerDiv="false" label="초기화"/></body></html>' });
+		});
+		await page.waitForFunction(() => document.querySelector('.canvas-host').shadowRoot.querySelector('#a2'));
+		assert.deepEqual(await page.evaluate(() => {
+			const s = document.querySelector('.canvas-host').shadowRoot, outer = s.querySelector('#a1'), link = outer.querySelector('a'), single = s.querySelector('#a2');
+			link.click();
+			return [outer.tagName, outer.className, outer.style.width, link.title, link.textContent, single.tagName, single.className, location.hash];
+		}), ['DIV', 'w2anchor btn', '80px', '찾기', '검색', 'A', 'w2anchor2 btn', '']);
+		console.log('Design: anchor outerDiv 구조 passed');
 }

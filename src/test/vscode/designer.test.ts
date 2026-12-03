@@ -121,7 +121,7 @@ suite('designer', () => {
 		await vscode.commands.executeCommand('workbench.action.closeAllEditors');
 	});
 
-	test('연결 화면 열기: wframe src를 화면 기준으로 풀어 디자이너 새 탭으로', async function () {
+	test('연결 화면 열기: wframe src·UDC 선언 파일을 화면 기준으로 풀어 디자이너 새 탭으로', async function () {
 		this.timeout(20000);
 		const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ws5-open-'));
 		fs.mkdirSync(path.join(dir, 'websquare'));
@@ -129,13 +129,19 @@ suite('designer', () => {
 		fs.mkdirSync(path.join(dir, 'ui'));
 		fs.writeFileSync(path.join(dir, 'ui', 'SUB.xml'), SCREEN);
 		const main = path.join(dir, 'ui', 'MAIN.xml');
-		fs.writeFileSync(main, '<html xmlns:w2="http://www.inswave.com/websquare"><body><w2:wframe src="SUB.xml?x=1"/></body></html>');
-		// 문서만 열고(탭 없음) wframe(노드 2번)의 src를 화면 위치 기준으로 푼다. ?쿼리는 무시
-		await openFrame(await vscode.workspace.openTextDocument(vscode.Uri.file(main)), 2, dir);
-		const input = vscode.window.tabGroups.activeTabGroup.activeTab?.input;
-		assert.ok(input instanceof vscode.TabInputCustom && input.viewType === VIEW_TYPE, '디자이너로 열림');
-		assert.strictEqual(input.uri.fsPath.toLowerCase(), path.join(dir, 'ui', 'SUB.xml').toLowerCase());
-		await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+		fs.writeFileSync(path.join(dir, 'ui', 'UDC.xml'), '<html xmlns:w2="http://www.inswave.com/websquare" xmlns:xf="http://www.w3.org/2002/xforms"><body><xf:group pluginName="myUdc"/></body></html>');
+		fs.writeFileSync(main, '<html xmlns:w2="http://www.inswave.com/websquare"><head><w2:require src="UDC.xml"/></head><body><w2:wframe src="SUB.xml?x=1"/><w2:myUdc/></body></html>');
+		const opened = async (index: number) => {
+			await openFrame(await vscode.workspace.openTextDocument(vscode.Uri.file(main)), index, dir);
+			const input = vscode.window.tabGroups.activeTabGroup.activeTab?.input;
+			assert.ok(input instanceof vscode.TabInputCustom && input.viewType === VIEW_TYPE, '디자이너로 열림');
+			await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+			return input.uri.fsPath.toLowerCase();
+		};
+		// 문서만 열고(탭 없음) wframe(노드 4번)의 src를 화면 위치 기준으로 푼다. ?쿼리는 무시
+		assert.strictEqual(await opened(4), path.join(dir, 'ui', 'SUB.xml').toLowerCase());
+		// UDC(노드 5번)는 src 속성 없이 head require의 pluginName으로 찾은 파일
+		assert.strictEqual(await opened(5), path.join(dir, 'ui', 'UDC.xml').toLowerCase());
 	});
 
 	test('isScreen: 최상위 html + 웹스퀘어 namespace(접두사 무관)', () => {

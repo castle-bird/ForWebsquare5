@@ -1,7 +1,7 @@
 import * as assert from 'assert';
 import { parseXml, pathTo, type XmlNode } from '../core/xmlModel';
 import { parseDefaultStyles } from '../project/components';
-import { componentDropPosition, findPaletteDef, insertComponent, insertPositions, insertTarget, matchPalette, paletteDefs } from '../core/palette';
+import { componentDropPosition, findPaletteDef, insertComponent, insertPositions, insertTarget, matchPalette, paletteDefs, udcRequire } from '../core/palette';
 import type { ComponentDef } from '../core/protocol';
 
 suite('palette', () => {
@@ -39,6 +39,22 @@ suite('palette', () => {
 		const root = parseXml(screen)!;
 		const created = insertComponent(screen, root, root.children[1], 'inside', registered);
 		assert.strictEqual(find(parseXml(apply(screen, created.edit))!, 'projectWidget1').tag, 'w2:projectWidget');
+	});
+
+	test('등록부 UDC: 선언된 것은 UDC 묶음에 표시 이름 병기, 선언 안 된 것은 따로 묶고 넣을 때 head 끝에 require 추가', () => {
+		const project = [
+			{ name: 'projectWidget', display: 'Widget', properties: [] },
+			{ name: 'newWidget', display: 'Search & Go', properties: [], require: '/app/w"idget.xml' },
+			{ name: 'projectWidget', display: 'dup', properties: [], require: '/x.xml' },
+		];
+		const entries = paletteDefs([], ['projectWidget'], project);
+		assert.deepStrictEqual(entries.map(d => [d.id, d.display, d.category]), [['projectWidget', 'Widget (projectWidget)', 'UDC'], ['newWidget', 'Search & Go (newWidget)', '프로젝트 UDC']]);
+		assert.strictEqual(findPaletteDef([], entries[1], ['projectWidget']), undefined, '등록부 목록 없이는 찾지 않음');
+		const root = parseXml(screen)!;
+		const text = [udcRequire(screen, root, project[1].require!), insertComponent(screen, root, root.children[1], 'inside', entries[1]).edit]
+			.sort((a, b) => b.start - a.start).reduce(apply, screen);
+		assert.ok(text.includes('<head><xf:model/><w2:require src="/app/w&quot;idget.xml"></w2:require></head>'), text);
+		assert.strictEqual(find(parseXml(text)!, 'newWidget1').tag, 'w2:newWidget');
 	});
 
 	test('넣을 대상·자리: body 밖이면 body, 그리드 안이면 gridView, 컨테이너만 안쪽', () => {

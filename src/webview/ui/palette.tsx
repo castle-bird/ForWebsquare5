@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import type { ComponentDef, ToExtension } from '../../core/protocol';
-import { insertPositions, insertTarget, INSERT_POSITION_LABELS, matchPalette, paletteDefs, paletteKey } from '../../core/palette';
+import { insertPositions, insertTarget, INSERT_POSITION_LABELS, matchPalette, paletteDefs, paletteKey, PROJECT_UDC } from '../../core/palette';
 import { pathTo } from '../../core/xmlModel';
 import type { InsertPosition } from '../../core/paste';
 import { Menu } from './menu';
@@ -10,7 +10,7 @@ import { post, useEditorStore } from '../store';
 import { useRowDrag } from './rowDrag';
 import { setDragGhost } from './tree';
 
-const CATEGORY_ICONS: Record<string, string> = { Chart: 'graph', Container: 'folder', Forms: 'symbol-field', Frame: 'browser', Grid: 'table', HTML5: 'code', Navigation: 'compass', Others: 'symbol-misc', UDC: 'symbol-class' };
+const CATEGORY_ICONS: Record<string, string> = { Chart: 'graph', Container: 'folder', Forms: 'symbol-field', Frame: 'browser', Grid: 'table', HTML5: 'code', Navigation: 'compass', Others: 'symbol-misc', UDC: 'symbol-class', [PROJECT_UDC]: 'symbol-class' };
 
 export const PALETTE_MIME = 'application/x-websquare5-component';
 export type PaletteDrag = Pick<Extract<ToExtension, { type: 'insertComponent' }>, 'component' | 'version'>;
@@ -25,7 +25,7 @@ export function readPaletteDrag(data: DataTransfer): PaletteDrag | undefined {
 
 export function PalettePane() {
 	const doc = useEditorStore(s => s.doc);
-	const udcs = doc?.udcs;
+	const udcs = doc?.udcs, projectUdcs = doc?.projectUdcs;
 	const definitions = useEditorStore(s => s.defs);
 	const favoriteKeys = useEditorStore(s => s.paletteFavorites);
 	const toggleFavorite = useEditorStore(s => s.togglePaletteFavorite);
@@ -38,7 +38,7 @@ export function PalettePane() {
 	const [menu, setMenu] = useState<{ anchor: Element; request: Extract<ToExtension, { type: 'insertComponent' }>; positions: InsertPosition[] }>();
 	const [query, setQuery] = useState('');
 	const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
-	const defs = useMemo(() => matchPalette(paletteDefs(definitions?.defs ?? [], udcs), query), [definitions, udcs, query]);
+	const defs = useMemo(() => matchPalette(paletteDefs(definitions?.defs ?? [], udcs, projectUdcs), query), [definitions, udcs, projectUdcs, query]);
 	const groups = useMemo(() => [...new Set(defs.map(d => d.category!))].sort(), [defs]);
 	const payload = (def: ComponentDef): PaletteDrag => ({ version: doc!.version, component: { id: def.id, ns: def.ns, realType: def.realType } });
 	const favorites = favoriteKeys.flatMap(key => defs.find(def => paletteKey(def) === key) ?? []);

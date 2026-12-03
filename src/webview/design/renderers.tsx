@@ -22,7 +22,7 @@ import { columnLayout } from '../../core/grid';
 import { COMPONENT_ICONS } from '../../core/icons';
 import { FusionChart } from './chart';
 
-const CLASS: Record<string, string> = { gridView: 'grid', tabControl: 'tabcontrol', anchor: 'anchor2' };
+const CLASS: Record<string, string> = { gridView: 'grid', tabControl: 'tabcontrol' };
 const CONTAINERS = new Set(['group', 'section', 'article', 'nav', 'aside']);
 const ATTR: Record<string, string> = { colspan: 'colSpan', rowspan: 'rowSpan', for: 'htmlFor', value: 'defaultValue', readonly: 'readOnly', maxlength: 'maxLength' };
 const XHTML = 'http://www.w3.org/1999/xhtml';
@@ -57,7 +57,7 @@ const RENDERERS: Record<string, Renderer> = {
 	textarea: (n, c) => el(n, 'textarea', c, undefined, { value: '', readOnly: true, tabIndex: -1 }),
 	span: text('span'),
 	label: text('span'),
-	anchor: text('a'),
+	anchor,
 	textbox: (n, c) => el(n, tagname(n), c, withBreaks(labelOf(n)), attributes(n)),
 	selectbox: (n, c) => combo(n, c, 'w2selectbox'),
 	autoComplete: (n, c) => combo(n, c, 'w2autoComplete'),
@@ -170,6 +170,17 @@ function renderNode(node: XmlNode, defs: ComponentDef[]): ReactNode {
 		return el(node, tagname(node), className, node.text ? [withBreaks(node.text), ...kids ?? []] : kids, attributes(node));
 	}
 	return el(node, 'div', clsx(className, 'wse-todo'), undefined, { 'data-tag': node.tag + (node.attrs.src ? ' ' + node.attrs.src : '') });
+}
+
+/**
+ * 엔진과 같은 구조: outerDiv(엔진 기본 true)면 div.w2anchor(id·style) 안에 a, false면 a.w2anchor2 한 겹.
+ * href는 링크 모양(:link)만 맞추는 자리 값이고, 캔버스가 클릭 이동을 막는다
+ */
+function anchor(n: XmlNode, className: string) {
+	const link = { href: '#', title: n.attrs.title || undefined, tabIndex: -1, draggable: false };
+	return n.attrs.outerDiv === 'false'
+		? el(n, 'a', clsx('w2anchor2', n.attrs.class), withBreaks(labelOf(n)), link)
+		: el(n, 'div', className, <a {...link}>{withBreaks(labelOf(n))}</a>);
 }
 
 function combo(n: XmlNode, className: string, p: string) {

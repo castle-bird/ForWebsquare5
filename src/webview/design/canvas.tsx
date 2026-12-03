@@ -1,7 +1,7 @@
 import { Component, useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent as ReactDragEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { clsx } from 'clsx';
-import type { ComponentDef, CssRuleSource } from '../../core/protocol';
+import type { ComponentDef, CssRuleSource, ProjectUdc } from '../../core/protocol';
 import { defOf, localName, nodeAt, pathTo, type XmlNode } from '../../core/xmlModel';
 import { setStyle } from '../../core/style';
 import { EditBox } from '../ui/editBox';
@@ -44,8 +44,8 @@ function styleSheets(sheets: string[] | undefined): CSSStyleSheet[] {
 /** 편집 상자에 보일 글자: <br/>은 줄바꿈으로(그리드 칸 편집은 그대로) */
 const editValue = (editing: { target: TextTarget; form?: unknown }) => editing.form ? editing.target.value ?? '' : breaksToNewlines(editing.target.value ?? '');
 
-export function Canvas({ body, dataCollection, defs, udcs, sheets, styleRules, selected, extra = [], onSelect, onSelectCells, onEditText, onEditAttr, onOpenFrame, onOpenEditor, onBindRef, onContextMenu, onInsertComponent, onMove, idChoices }: {
-	body: XmlNode; dataCollection?: XmlNode; defs: ComponentDef[]; udcs?: string[]; sheets?: string[]; styleRules?: CssRuleSource[]; selected?: number;
+export function Canvas({ body, dataCollection, defs, udcs, projectUdcs, sheets, styleRules, selected, extra = [], onSelect, onSelectCells, onEditText, onEditAttr, onOpenFrame, onOpenEditor, onBindRef, onContextMenu, onInsertComponent, onMove, idChoices }: {
+	body: XmlNode; dataCollection?: XmlNode; defs: ComponentDef[]; udcs?: string[]; projectUdcs?: ProjectUdc[]; sheets?: string[]; styleRules?: CssRuleSource[]; selected?: number;
 	extra?: number[];
 	onSelect(i: number, additive?: boolean): void;
 	/** 그리드 칸을 끌어 여러 칸 고름: primary는 누른 칸 */
@@ -198,6 +198,8 @@ export function Canvas({ body, dataCollection, defs, udcs, sheets, styleRules, s
 				<div className="wse-zoom" style={zoom !== 1 ? { width: view.width, height: view.height, transform: `scale(${zoom})` } : undefined}>
 				<div ref={page} className="wse-page"
 					onClick={e => {
+						// anchor의 자리 href로 이동하지 않게
+						if ((e.target as Element).closest?.('a[href]')) { e.preventDefault(); }
 						const el = target(e);
 						if (el && !cellRange.takeClick() && !(e.shiftKey && cellRange.rangeTo(e.target, selected))) {
 							onSelect(wseIndex(el), e.ctrlKey || e.metaKey);
@@ -217,7 +219,8 @@ export function Canvas({ body, dataCollection, defs, udcs, sheets, styleRules, s
 					}}
 					onDoubleClick={e => {
 						const el = target(e);
-						if (el?.getAttribute('data-wse-frame') === '') {
+						// wframe·content('')와 본문을 붙인 UDC('udc'): 참조 화면 열기
+						if (el?.hasAttribute('data-wse-frame')) {
 							onOpenFrame(wseIndex(el));
 							return;
 						}
@@ -282,7 +285,7 @@ export function Canvas({ body, dataCollection, defs, udcs, sheets, styleRules, s
 						if (e.dataTransfer.types.includes(PALETTE_MIME)) {
 							e.preventDefault();
 							const drag = readPaletteDrag(e.dataTransfer), at = dropAt(e);
-							if (drag && at && findPaletteDef(defs, drag.component, udcs)) {
+							if (drag && at && findPaletteDef(defs, drag.component, udcs, projectUdcs)) {
 								onInsertComponent?.(drag, at.index, at.position);
 							}
 							return;

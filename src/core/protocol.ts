@@ -20,7 +20,7 @@ interface FrameAttachment { frame?: XmlNode; frameError?: string }
 export interface ImageAsset { path: string; uri: string }
 
 export type ToWebview =
-	| { type: 'document'; version: number; text: string; script: ScriptInfo; root?: XmlNode; udcs?: string[]; frames?: Record<number, FrameAttachment>; urls?: Record<number, string>; styleUrls?: Record<number, string>; error?: string }
+	| { type: 'document'; version: number; text: string; script: ScriptInfo; root?: XmlNode; udcs?: string[]; projectUdcs?: ProjectUdc[]; frames?: Record<number, FrameAttachment>; urls?: Record<number, string>; styleUrls?: Record<number, string>; error?: string }
 	| { type: 'popupAck'; popup: string; ok: boolean; error?: string }
 	| { type: 'codeAck'; target: CodeTarget; ok: boolean; version: number }
 	| { type: 'formatKey' }
@@ -230,7 +230,12 @@ export type ToExtension =
 	| { type: 'chooseTablesFolder'; pick: boolean } // pick: 폴더 고르기 창, 아니면 기본 위치(확장 저장 폴더)
 	| { type: 'saveTablesImage'; dataUrl: string }; // ERD 그림 PNG(data URL): 저장 위치를 물어 저장
 
-interface PropertyDef { name: string; category: string; order: number; description: string; options?: string[] }
+export interface PropertyDef { name: string; category: string; order: number; description: string; options?: string[] }
+/**
+ * 프로젝트 UDC 등록부(.settings/udc/udc.xml)의 항목. name은 참조 파일 본문의 pluginName(태그 이름)이다.
+ * require가 있으면 이 화면에 아직 선언되지 않은 UDC로, 넣을 때 head에 그 src로 w2:require를 더한다. 없으면 이미 선언된 UDC의 표시 이름·속성 목록
+ */
+export interface ProjectUdc { name: string; display: string; properties: PropertyDef[]; require?: string }
 interface EventDef { name: string; signature: string; description: string }
 export interface ComponentDef {
 	id: string;
