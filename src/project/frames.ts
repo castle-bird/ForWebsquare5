@@ -7,7 +7,7 @@ import { readWebConfig } from './config';
 import { decodeXml } from './encoding';
 import { ENGINE_PAGE } from '../core/webPath';
 import { contextPathsOf, exists, fromWebPath, webPath } from './paths';
-import type { ProjectUdc, PropertyDef } from '../core/protocol';
+import type { EventDef, ProjectUdc, PropertyDef } from '../core/protocol';
 
 const MAX_DEPTH = 5;
 
@@ -126,15 +126,71 @@ export async function registryUdcs(webRoot: string): Promise<RegistryUdc[]> {
 	return result;
 }
 
+export interface UdcDocs { properties: PropertyDef[]; events: EventDef[] }
+
 /**
- * 등록부 UDC 중 화면에 선언된 파일은 표시 이름·속성 목록만, 아직 선언되지 않은 것은 넣을 때 더할 require(src)와 함께.
- * 같은 이름이 다른 파일로 선언됐거나 같은 파일이 다른 이름(as)으로 선언된 항목은 빼서 require가 겹치지 않게 한다(파일은 컨텍스트 경로를 뗀 실제 경로로 비교)
+ * UDC 파일 Script의 JSDoc `@property`·`@event` 블록(Studio가 UDC 속성·이벤트 목록을 만드는 원본).
+ * `@category 01.Basic & ETC`는 순서 1·묶음 `Basic & ETC`, `@default`는 설명 끝에 붙인다
  */
-export function projectUdcList(registry: readonly RegistryUdc[], declared: UdcFiles): ProjectUdc[] {
+export function parseUdcDocs(text: string): UdcDocs {
+	const docs: UdcDocs = { properties: [], events: [] };
+	for (const [, body] of text.matchAll(/\/\*\*([\s\S]*?)\*\//g)) {
+		const tags: [string, string][] = [];
+		for (const line of body.split(/\r\n?|\n/).map(l => l.replace(/^\s*\*\s?/, '').trimEnd())) {
+			const tag = /^@(\w+)\s*(.*)$/.exec(line);
+			if (tag) { tags.push([tag[1], tag[2].trim()]); } else if (tags.length && line.trim()) { tags.at(-1)![1] += `\n${line.trim()}`; }
+		}
+		const get = (key: string) => tags.find(([k]) => k === key)?.[1] ?? '';
+		const name = get('name');
+		if (!name || !/^[\w.-]+$/.test(name)) { continue; }
+		if (tags.some(([k]) => k === 'property')) {
+			const [, order, category] = /^(?:(\d+)\.)?\s*(.*)$/.exec(get('category'))!;
+			const options = get('option').split(',').map(o => o.trim()).filter(Boolean);
+			docs.properties.push({
+				name, category: category || 'Basic & ETC', order: order ? Number(order) : 99,
+				description: [get('description'), get('default') && `[default: ${get('default')}]`].filter(Boolean).join('\n'),
+				options: options.length ? options : /^boolean$/i.test(get('type')) ? ['true', 'false'] : undefined,
+			});
+		} else if (tags.some(([k]) => k === 'event')) {
+			const params = tags.filter(([k]) => k === 'param').map(([, v]) => v);
+			const signature = `${name}(${params.map(p => /^(?:\{[^}]*\}\s*)?(\S+)/.exec(p)?.[1] ?? '').filter(Boolean).join(', ')})`;
+			docs.events.push({ name, signature, description: [signature, get('description'), ...params].filter(Boolean).join('\n') });
+		}
+	}
+	return docs;
+}
+
+const docsCache = new Map<string, { text: string; docs: UdcDocs }>();
+
+/** 선언된 UDC 파일별 JSDoc 속성·이벤트(파일 원문이 그대로면 읽은 결과를 다시 쓴다) */
+export async function udcDocs(declared: UdcFiles): Promise<Map<string, UdcDocs>> {
+	const files = [...new Set(declared.values())].filter((f): f is string => !!f);
+	return new Map((await Promise.all(files.map(async file => {
+		try {
+			const text = await readScreen(file), hit = docsCache.get(file);
+			const docs = hit?.text === text ? hit.docs : parseUdcDocs(text);
+			docsCache.set(file, { text, docs });
+			return [[file, docs] as const];
+		} catch {
+			return [];
+		}
+	}))).flat());
+}
+
+/**
+ * 선언된 UDC는 표시 이름(등록부)과 속성·이벤트 목록(UDC 파일 JSDoc, 없으면 등록부)만, 등록부에만 있는 UDC는 넣을 때 더할 require(src)와 함께.
+ * 등록부 항목은 같은 이름·같은 파일로 선언됐을 때만 그 선언의 정보로 쓴다. 같은 이름이 다른 파일로 선언됐거나 같은 파일이 다른 이름(as)으로 선언된 항목은
+ * 빼서 require가 겹치지 않게 한다(파일은 컨텍스트 경로를 뗀 실제 경로로 비교)
+ */
+export function projectUdcList(registry: readonly RegistryUdc[], declared: UdcFiles, docs: ReadonlyMap<string, UdcDocs> = new Map()): ProjectUdc[] {
 	const files = new Set(declared.values());
-	return registry.flatMap(({ name, file, display, src, properties }): ProjectUdc[] =>
-		declared.has(name) ? declared.get(name) === file ? [{ name, display, properties }] : []
-			: files.has(file) ? [] : [{ name, display, properties: [], require: src }]);
+	const own = [...declared].flatMap(([name, file]): ProjectUdc[] => {
+		const reg = registry.find(r => r.name === name && r.file === file), doc = file ? docs.get(file) : undefined;
+		const properties = doc?.properties.length ? doc.properties : reg?.properties ?? [];
+		return reg || properties.length || doc?.events.length ? [{ name, display: reg?.display ?? name, properties, events: doc?.events ?? [] }] : [];
+	});
+	return [...own, ...registry.filter(r => !declared.has(r.name) && !files.has(r.file))
+		.map(({ name, display, src }) => ({ name, display, properties: [], require: src }))];
 }
 
 /** 상위 선언(config.xml·부모 화면) 위에 화면 head의 WebSquare require를 덮어 합친 UDC(이름 → 파일) */

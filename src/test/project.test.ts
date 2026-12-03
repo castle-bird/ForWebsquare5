@@ -11,7 +11,7 @@ import { findWebImages } from '../project/images';
 import { detectContextPaths } from '../project/contextPath';
 import { contextPaths, screenContext, splitContext, toWebPath, withContext } from '../core/webPath';
 import { engineModules } from '../project/modules';
-import { attachFrames, configUdcs, projectUdcList, registryUdcs } from '../project/frames';
+import { attachFrames, configUdcs, parseUdcDocs, projectUdcList, registryUdcs } from '../project/frames';
 import { decodeXml, xmlEncoding } from '../project/encoding';
 import { cleanSample, findApiDocs, isApiDocsDir, loadApiDocs, parseApiEvents, parseApiMethods } from '../project/apiDocs';
 import { SCREEN, DEFS } from './helpers';
@@ -301,6 +301,34 @@ suite('UDC 선언', () => {
 			const declared = new Map([['udcA', path.join(webRoot, 'a.xml')], ['aliasC', path.join(webRoot, 'c.xml')], ['udcD', path.join(webRoot, 'other.xml')]]);
 			assert.deepStrictEqual(projectUdcList(registry, declared).map(p => [p.name, p.display, p.properties.length, p.require]), [
 				['udcA', 'udcALabel', 1, undefined], ['udcRenamed', 'udcBLabel', 0, '/b.xml'],
+			]);
+			// UDC 파일 JSDoc이 있으면 등록부보다 우선하고, 등록부에 없는 선언 UDC도 목록을 받는다
+			const docs = parseUdcDocs(`<script><![CDATA[/**
+ * @component
+ */
+/**
+ * @property
+ * @name pageSize
+ * @category 02.Option
+ * @type boolean
+ * @default true
+ * @description 첫 줄
+ *   둘째 줄
+ */
+/**
+ * @event
+ * @name onDone
+ * @description 끝남
+ * @param {boolean} ok 성공 여부
+ */
+/** 일반 주석 @name skip */]]></script>`);
+			assert.deepStrictEqual(docs, {
+				properties: [{ name: 'pageSize', category: 'Option', order: 2, description: '첫 줄\n둘째 줄\n[default: true]', options: ['true', 'false'] }],
+				events: [{ name: 'onDone', signature: 'onDone(ok)', description: 'onDone(ok)\n끝남\n{boolean} ok 성공 여부' }],
+			});
+			const withDocs = projectUdcList(registry, declared, new Map([[path.join(webRoot, 'a.xml'), docs], [path.join(webRoot, 'other.xml'), docs]]));
+			assert.deepStrictEqual(withDocs.map(p => [p.name, p.properties.map(x => x.name), p.events?.length ?? 0, p.require]), [
+				['udcA', ['pageSize'], 1, undefined], ['udcD', ['pageSize'], 1, undefined], ['udcRenamed', [], 0, '/b.xml'],
 			]);
 		} finally {
 			useContextPaths(() => []);

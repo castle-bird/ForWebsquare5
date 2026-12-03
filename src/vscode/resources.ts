@@ -10,7 +10,7 @@ import { contextPathsOf, fromWebPath, useContextPaths } from '../project/paths';
 import { detectContextPaths } from '../project/contextPath';
 import { findWebImages } from '../project/images';
 import { resolveStyleUrls, scopeCss, stylesheetFiles } from '../project/styles';
-import { attachFrames, projectUdcList, registryUdcs, type UdcFiles } from '../project/frames';
+import { attachFrames, projectUdcList, registryUdcs, udcDocs, type UdcFiles } from '../project/frames';
 import { engineModules } from '../project/modules';
 import { loadComponents, type ComponentDef } from '../project/components';
 import { offerSetup, resolvePath } from './setup';
@@ -26,7 +26,7 @@ export async function documentMessage(document: vscode.TextDocument, webview: vs
 		const script = typeof body === 'string' ? { text: '', note: body } : { text: body.text };
 		const [declared, registry] = root ? await Promise.all([attachFrames(root, document.uri.fsPath, webRoot, defs, udcs), registryUdcs(webRoot).catch(() => [])]) : [];
 		const names = declared ? [...declared.keys()] : [];
-		const projectUdcs = registry && projectUdcList(registry, declared!);
+		const projectUdcs = registry && projectUdcList(registry, declared!, await udcDocs(declared!));
 		const frames: Record<number, { frame?: XmlNode; frameError?: string }> = {};
 		const urls: Record<number, string> = {};
 		const styleUrls: Record<number, string> = {};

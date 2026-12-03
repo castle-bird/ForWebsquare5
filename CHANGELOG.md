@@ -1,5 +1,9 @@
 # 변경 내역
 
+## 1.28.1 (2026-12-03)
+
+- UDC를 선택했을 때 Property 탭에 `id`만 보이던 문제를 고쳤습니다. Studio처럼 UDC XML Script의 JSDoc(`@property`·`@event`)을 읽어 Property·Event 탭에 속성·이벤트 목록을 보여 주며, JSDoc이 없으면 UDC 등록부의 속성 목록을 씁니다
+
 ## 1.28.0 (2026-12-03)
 
 - Eclipse 프로젝트에 Studio의 UDC 등록부(`.settings/udc/udc.xml`)가 있으면 아직 화면에 선언하지 않은 UDC를 팔레트의 **프로젝트 UDC** 묶음에 보여 줍니다. 넣으면 화면 `<head>` 끝에 `<w2:require src="…">`를 함께 추가하며, 한 번의 실행 취소로 둘 다 되돌립니다. 태그 이름은 참조 XML 본문의 `pluginName`을 따르고, 표시 이름이 다르면 `표시 이름 (태그 이름)`으로 보여 줍니다

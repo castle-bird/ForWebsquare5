@@ -18,7 +18,7 @@ export const PROJECT_UDC = '프로젝트 UDC';
 
 /** UDC 정의: 등록부 정보가 있으면 표시 이름(태그 이름 병기)·속성 목록, 아직 선언하지 않았으면 묶음과 설명(src)을 따로 */
 export const udcDef = (id: string, info?: ProjectUdc): ComponentDef => ({
-	id, ns: WEBSQUARE_NS, realType: 'udc', category: info?.require ? PROJECT_UDC : 'UDC', parents: [], bases: [], events: [],
+	id, ns: WEBSQUARE_NS, realType: 'udc', category: info?.require ? PROJECT_UDC : 'UDC', parents: [], bases: [], events: info?.events ?? [],
 	display: info && info.display !== id ? `${info.display} (${id})` : id, description: info?.require, properties: info?.properties ?? [],
 });
 
