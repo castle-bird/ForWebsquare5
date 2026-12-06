@@ -88,9 +88,10 @@ XML 원문은 바뀐 부분만 교체하고, 저장·Undo는 VS Code 방식 그�
 
 ## 연결 파일 (Controller · Service · ServiceImpl · Mapper · MyBatis)
 
-화면 탭에서 Java·XML·SQL 등 연결 파일을 열어 편집합니다. 탭 목록과 순서는 직접 바꿀 수 있고, 탭 줄 앞쪽 화살표로 탭 줄을 위·아래로 옮길 수 있습니다(기본 위).
+화면 탭에서 Java·XML·SQL 등 연결 파일을 열어 편집합니다. 같은 영역 안에서 탭을 끌어 순서를 바꿀 수 있고, 탭 줄 앞쪽 화살표로 탭 줄을 위·아래로 옮길 수 있습니다(기본 위).
 
-- 기본 탭은 Controller·Service·ServiceImpl·Mapper·Mybatis입니다. 파일이 아직 연결되지 않은 탭은 흐리게, 오류가 있는 탭은 빨간 글자·점으로 표시되며, 탭 줄이 좁으면 이름이 …로 줄어듭니다(마우스를 올리면 전체 경로와 오류 개수)
+- 기본 탭은 Controller·Service·ServiceImpl·Mapper·Mybatis입니다. 파일이 아직 연결되지 않은 탭은 흐리게, 오류가 있는 탭은 빨간 글자·점으로 표시됩니다(마우스를 올리면 경로와 오류 개수).
+- 연결 탭이 넘치면 마우스 휠이나 좌우 화살표로 스크롤합니다. 고른 연결 탭은 자동으로 보이는 위치로 이동합니다. Design·Info·Script·Source·Test, 탭 추가(+), ERD와 양쪽 버튼은 고정됩니다.
 - 작업 폴더 안 파일을 이름으로 검색해 연결
 - Submission 팝업의 요청 URL에서 "Controller 이동"을 누르면 팝업을 닫고 그 URL을 처리하는 Controller 메서드를 엽니다(메서드 이름이 선택됨). 작업 폴더 `.java`의 `@RequestMapping`·`@GetMapping`·`@PostMapping` 등을 직접 읽어 찾으므로 Spring 확장이나 Java 서버가 없어도 됩니다(클래스 경로 + 메서드 경로, `{변수}`, 앞에 붙은 컨텍스트 경로, `.do` 등 확장자 차이). 여럿이면 목록에서 고르고, 그 파일이 이 화면의 연결 탭에 연결돼 있으면 그 탭에서, 아니면 VS Code 편집기로 엽니다. 맞는 매핑이 없으면 화면 알림(토스트)으로 알립니다
 - 연결 전 탭에는 화면 파일 이름의 도메인(`userList01.xml` → `userList`)으로 시작하는 파일이 역할별(Controller·Service·ServiceImpl·Mapper·MyBatis·Validator·VO)로 최대 10개 추천되고, 그 탭에 맞는 역할이 위에 옵니다. 눌러서 연결합니다. 그 아래에는 같은 폴더의 다른 화면이 같은 탭에 연결해 둔 파일이 많이 쓴 순으로 최대 5개 추천됩니다(이 PC에서 연결해 둔 것만)
@@ -100,6 +101,13 @@ XML 원문은 바뀐 부분만 교체하고, 저장·Undo는 VS Code 방식 그�
 - Java 탭은 코드를 붙여 넣거나 포맷하면 빠진 import를 자동으로 넣습니다(Language Support for Java 사용). 안 쓰는 import는 지우지 않고, 후보가 여럿인 클래스는 건너뜁니다
 - MyBatis 매퍼 XML 연결 탭의 포맷(Ctrl+Alt+L): 아무것도 선택하지 않으면 XML 태그 들여쓰기만 정리하고 SQL 본문의 줄 구조는 그대로 둡니다. SQL을 드래그해 선택한 뒤 포맷하면 선택한 SQL만 정리합니다(`#{}`·`${}`와 XML 주석은 그대로 두며, 선택에 XML 태그가 섞이면 정리하지 않고 알려 줍니다). SQL 정리 문법은 설정 `for-websquare5.sqlDialect`를 따릅니다
 - MyBatis 매퍼의 SQL 색·키워드 자동완성. 설정 `for-websquare5.sqlDialect`로 DB 방언을 고릅니다(`standard`(기본)·`oracle`·`mysql`·`mariadb`·`postgresql`·`mssql`·`sqlite`). 방언마다 그 DB의 키워드·자료형·함수가 자동완성에 나옵니다
+
+## Test 탭
+
+- 화면 Submission을 선택해 요청 초안을 채우며, Body의 **데이터 가져오기**로 현재 화면의 DataMap·DataList 구조를 JSON·XML·Form 본문에 바로 넣을 수 있습니다. 상대 action은 환경 변수의 `{{baseUrl}}` 뒤에 붙으며 WAS 컨텍스트 경로도 `baseUrl`에 지정할 수 있습니다.
+- Chrome 개발자 도구에서 복사한 cURL(bash·cmd) 명령을 가져오고, 자주 쓰는 API 요청은 **저장된 요청** 목록에 보관할 수 있습니다. 응답의 본문·헤더·쿠키를 확인하고 값을 환경 변수로 저장합니다.
+- 환경 변수 설정과 쿠키(Cookie Jar)는 작업 공간의 열린 디자이너가 함께 공유합니다. 저장된 요청(VS Code 보안 저장소)과 최근 기록(메모리)은 화면 XML별로 유지됩니다. 자체 서명 인증서 오류가 나면 응답 영역에서 해당 요청만 SSL 검증을 끄고 다시 전송할 수 있습니다.
+- 다른 오리진으로 요청 본문을 다시 보내야 하는 리다이렉트는 응답 상태와 `Location` 헤더를 표시합니다.
 
 ## 저장
 

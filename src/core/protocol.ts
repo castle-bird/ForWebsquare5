@@ -12,6 +12,7 @@ import type { SiblingLink } from './linkSuggest';
 import type { CodeThemeState, ThemeOverlay } from './codeTheme';
 import type { CodeOptions } from './codeOptions';
 import type { MapperLinkMark } from './mapperLink';
+import type { ApiConfig, ApiCookie, ApiHistoryEntry, ApiRequest, ApiResponse, SavedRequest } from './apiTest';
 
 export type PanelFont = 'ui' | 'editor';
 
@@ -62,7 +63,13 @@ export type ToWebview =
 	| { type: 'linkProblem'; kind: string; message: string } // 연결하지 못한 이유(알림을 꺼 둬도 경로 입력 화면에 보인다)
 	| { type: 'toast'; message: string } // 편집기 오른쪽 아래 잠깐 뜨는 알림(VS Code 알림을 꺼 둬도 보임)
 	// ERD 사용 테이블. folder 없음 = 저장 폴더를 아직 안 고름. external: 바깥(AI·사람·공유)에서 JSON을 고쳐 다시 읽음(되돌리기 기록은 이어 감)
-	| { type: 'usedTables'; folder?: string; file?: string; data?: UsedTables; error?: string; external?: boolean };
+	| { type: 'usedTables'; folder?: string; file?: string; data?: UsedTables; error?: string; external?: boolean }
+	// Test 탭(API 테스트): 작업 공간 공통 설정·Cookie Jar, 화면별 저장 요청·최근 기록, 요청(id)별 결과
+	| { type: 'apiConfig'; config: ApiConfig }
+	| { type: 'apiRequests'; requests: SavedRequest[] }
+	| { type: 'apiCookies'; cookies: ApiCookie[] }
+	| { type: 'apiHistory'; history: ApiHistoryEntry[] }
+	| { type: 'apiResponse'; id: number; response?: ApiResponse; error?: string };
 
 /** 로드한 CSS 규칙의 원본 위치와 선언. line/ch는 0부터 시작한다. */
 export interface CssRuleSource {
@@ -228,7 +235,15 @@ export type ToExtension =
 	| { type: 'loadUsedTables' }
 	| { type: 'saveUsedTables'; data: UsedTables }
 	| { type: 'chooseTablesFolder'; pick: boolean } // pick: 폴더 고르기 창, 아니면 기본 위치(확장 저장 폴더)
-	| { type: 'saveTablesImage'; dataUrl: string }; // ERD 그림 PNG(data URL): 저장 위치를 물어 저장
+	| { type: 'saveTablesImage'; dataUrl: string } // ERD 그림 PNG(data URL): 저장 위치를 물어 저장
+	// Test 탭(API 테스트): 확장 호스트가 보내고 결과를 apiResponse로. 설정·요청은 SecretStorage, 쿠키·기록은 메모리
+	| { type: 'apiLoad' }
+	| { type: 'apiSend'; id: number; request: ApiRequest }
+	| { type: 'apiCancel'; id: number }
+	| { type: 'apiSaveConfig'; config: ApiConfig }
+	| { type: 'apiSaveRequests'; requests: SavedRequest[] }
+	| { type: 'apiSetCookies'; add?: ApiCookie[]; remove?: ApiCookie[]; clear?: boolean }
+	| { type: 'apiClearHistory' };
 
 export interface PropertyDef { name: string; category: string; order: number; description: string; options?: string[] }
 /**

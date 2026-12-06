@@ -3,7 +3,7 @@ import * as vscode from 'vscode';
 import { findNode, parseXml } from '../../core/xmlModel';
 import { gridPartCells } from '../../core/grid';
 import { applyCodeEdit, applyNodeEdit } from '../../vscode/documentEdit';
-import { SCREEN } from '../helpers';
+import { waitFor, SCREEN } from '../helpers';
 
 suite('edit (VS Code)', () => {
 	test('editGridCells: 칸마다 여러 속성 바꾸기·지우기, 칸끼리 id 맞바꾸기는 되고 겹치면 안 바꿈', async () => {
@@ -15,14 +15,19 @@ suite('edit (VS Code)', () => {
 		assert.deepStrictEqual([h1.label, h2.label, b.label], ['0,0', '0,1', '0,1']);
 		const before = doc.getText();
 		await vscode.window.showTextDocument(doc);
+		assert.ok(await waitFor(() => vscode.window.activeTextEditor?.document === doc), '그리드 문서가 활성화됨');
 		assert.ok(await applyNodeEdit(doc, { type: 'editGridCells', version: doc.version, index: grid.index, popup: 'p', cells: [
 			{ index: h1.index, attrs: { value: '성명', class: null } }, { index: a.index, attrs: { id: 'b', width: '90' } }, { index: b.index, attrs: { id: 'a' } }] }));
 		assert.ok(doc.getText().includes('<w2:column id="h1" value="성명"/>'), doc.getText());
 		assert.ok(doc.getText().includes('<w2:column id="b" width="90"/><w2:column id="a"/>'), doc.getText());
 		const after = doc.getText();
+		const editedVersion = doc.version;
 		await vscode.commands.executeCommand('undo');
+		await waitFor(() => doc.version !== editedVersion);
 		assert.strictEqual(doc.getText(), before, '여러 칸 편집도 Undo 한 번');
+		const undoneVersion = doc.version;
 		await vscode.commands.executeCommand('redo');
+		await waitFor(() => doc.version !== undoneVersion);
 		assert.strictEqual(doc.getText(), after, 'Redo 한 번으로 모두 복원');
 		const notes: string[] = [];
 		assert.strictEqual(await applyNodeEdit(doc, { type: 'editGridCells', version: doc.version, index: grid.index, popup: 'p', cells: [{ index: a.index, attrs: { id: 'a' } }] }, m => notes.push(m)), false);

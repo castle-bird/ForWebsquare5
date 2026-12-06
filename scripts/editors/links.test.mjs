@@ -9,7 +9,7 @@ export default async function ({ page, modifiedKey, reset, checkIndentUnit, cont
 
 	const tabButton = name => page.evaluateHandle(name => window.tab(name), name);
 
-	assert.deepEqual(await tabNames(), ['Design', 'Info', 'Script', 'Source', 'Controller', 'Service', 'ServiceImpl', 'Mapper', 'Mybatis']);
+	assert.deepEqual(await tabNames(), ['Design', 'Info', 'Script', 'Source', 'Test', 'Controller', 'Service', 'ServiceImpl', 'Mapper', 'Mybatis']);
 	await page.evaluate(() => ['controller', 'service', 'mapper', 'mybatis'].forEach(kind => window.send({ type: 'linked', kind })));
 	await clickTab('Controller');
 	await page.waitForSelector('.tab-body:not([hidden]) .link-picker input');
@@ -541,8 +541,11 @@ export default async function ({ page, modifiedKey, reset, checkIndentUnit, cont
 	await page.waitForFunction(() => !window.editor().contentDOM.classList.contains('cm-lineWrapping'));
 	await clickTab('Service');
 	console.log('줄바꿈: editor.wordWrap 따라가기(Service·Script) passed');
-	// 탭 끌어 놓기: Mybatis를 Design 왼쪽에 → 맨 앞, 순서는 확장에 저장 요청
+	// 탭 끌어 놓기: Mybatis를 연결 탭 중 맨 앞으로 옮기고, 순서는 확장에 저장 요청
 	// 놓기 전 표시(앞·뒤 선)가 실제로 놓이는 자리와 같아야 한다
+	const viewport = page.viewport();
+	await page.setViewport({ ...viewport, width: 1600 });
+	await page.waitForFunction(() => !document.querySelector('.tab-scroll-arrow'));
 	const dragTab = async (name, target, after) => {
 		const from = await (await tabButton(name)).boundingBox(), to = await (await tabButton(target)).boundingBox();
 		await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2); await page.mouse.down();
@@ -551,15 +554,19 @@ export default async function ({ page, modifiedKey, reset, checkIndentUnit, cont
 			{ timeout: 3000 }, target, after ? 'drop-after' : 'drop-before').catch(() => assert.fail(`${name} → ${target} 놓기 표시 없음`));
 		await page.mouse.up();
 	};
-	await dragTab('Mybatis', 'Design', false);
-	await page.waitForFunction(() => document.querySelector('.canvas-frame .tab-bar button[role="tab"]')?.textContent === 'Mybatis');
-	assert.deepEqual(await tabNames(), ['Mybatis', 'Design', 'Info', 'Script', 'Source', 'Controller', 'Service', 'ServiceImpl', 'Mapper']);
+	await dragTab('Mybatis', 'Controller', false);
+	await page.waitForFunction(() => document.querySelector('.tab-scroll-track button[role="tab"]')?.textContent === 'Mybatis');
+	assert.deepEqual(await tabNames(), ['Design', 'Info', 'Script', 'Source', 'Test', 'Mybatis', 'Controller', 'Service', 'ServiceImpl', 'Mapper']);
 	assert.deepEqual((await lastSent('setTabOrder')).order, await tabNames());
 	await dragTab('Design', 'Source', true);
-	assert.deepEqual(await tabNames(), ['Mybatis', 'Info', 'Script', 'Source', 'Design', 'Controller', 'Service', 'ServiceImpl', 'Mapper']);
-	// 다른 화면에서 바꾼 순서(확장이 보냄)
+	assert.deepEqual(await tabNames(), ['Info', 'Script', 'Source', 'Design', 'Test', 'Mybatis', 'Controller', 'Service', 'ServiceImpl', 'Mapper']);
+	// 기존 저장값에 두 영역이 섞여 있어도 각 영역 안의 순서를 복원한다.
+	await page.evaluate(() => window.send({ type: 'tabOrder', order: ['Script', 'Mybatis', 'Design', 'Info', 'Source', 'Controller', 'Service', 'ServiceImpl', 'Mapper'] }));
+	await page.waitForFunction(() => document.querySelector('.canvas-frame .tab-bar button[role="tab"]')?.textContent === 'Script');
+	assert.deepEqual(await tabNames(), ['Script', 'Design', 'Info', 'Source', 'Test', 'Mybatis', 'Controller', 'Service', 'ServiceImpl', 'Mapper']);
 	await page.evaluate(() => window.send({ type: 'tabOrder', order: ['Design', 'Script', 'Source', 'Controller', 'Service', 'ServiceImpl', 'Mapper', 'Mybatis'] }));
 	await page.waitForFunction(() => document.querySelector('.canvas-frame .tab-bar button[role="tab"]')?.textContent === 'Design');
+	await page.setViewport(viewport);
 	await clickTab('Script');
 	await page.waitForFunction(() => document.querySelector('.canvas-frame .tab-bar button.active')?.textContent === 'Script');
 	await page.evaluate(() => window.editor().focus());

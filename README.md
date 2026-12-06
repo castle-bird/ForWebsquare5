@@ -44,6 +44,7 @@ VS Code 확장 탭(`Ctrl+Shift+X`)에서 **ForWebsquare5**를 검색해 설치�
 | **Info** | 프로그램 ID·이름·작성자 같은 화면 정보와 개정 이력을 편집합니다 |
 | **Script** | 화면의 스크립트를 코드 편집기로 편집합니다 |
 | **Source** | 화면 XML 원문을 직접 편집합니다 |
+| **Test** | 화면 Submission으로 API 요청을 만들고 응답을 확인합니다. [Test 탭 사용법](docs/FEATURES.md#test-탭) |
 
 ![WebSquare5 에디터 화면](images/main.png)
 

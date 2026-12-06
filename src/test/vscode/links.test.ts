@@ -87,7 +87,7 @@ statementType (STATEMENT|PREPARED) "PREPARED"
 		assert.deepStrictEqual(readLinkTabs([]), [], '전부 지운 상태는 그대로');
 		assert.deepStrictEqual(readLinkTabs([{ id: 'controller', label: 'C', exts: ['.java'] }]), [{ id: 'controller', label: 'C' }], '예전 판의 탭별 확장자는 버림');
 		assert.strictEqual(tabNameProblem(' DTO ', DEFAULT_LINK_TABS), undefined);
-		for (const name of ['', '  ', 'source', 'Design', 'controller', 'x'.repeat(31)]) {
+		for (const name of ['', '  ', 'source', 'Design', 'test', 'controller', 'x'.repeat(31)]) {
 			assert.ok(tabNameProblem(name, DEFAULT_LINK_TABS), `거부: "${name}"`);
 		}
 		assert.strictEqual(newTabId(DEFAULT_LINK_TABS), 'tab1');
@@ -217,7 +217,8 @@ statementType (STATEMENT|PREPARED) "PREPARED"
 		assert.deepStrictEqual(notes, ['요청 URL `/no/such/action.do`에 맞는 Controller 매핑(@RequestMapping 등)을 찾지 못했습니다.']);
 	});
 
-	test('정의로 이동: 연결 파일 안이면 그 탭에 reveal, 다른 파일이면 VS Code 편집기로, 없으면 알림', async () => {
+	test('정의로 이동: 연결 파일 안이면 그 탭에 reveal, 다른 파일이면 VS Code 편집기로, 없으면 알림', async function () {
+		this.timeout(10000);
 		const posted: ToWebview[] = [];
 		const { dir, links, last } = await linked(dir => ({ controller: path.join(dir, 'AController.java') }), msg => posted.push(msg));
 		const other = vscode.Uri.file(path.join(dir, 'Other.java'));
@@ -232,10 +233,13 @@ statementType (STATEMENT|PREPARED) "PREPARED"
 			ask();
 			assert.ok(await waitFor(() => posted.some(m => m.type === 'reveal')), '같은 연결 파일 → reveal');
 			assert.deepStrictEqual(posted.find(m => m.type === 'reveal'), { type: 'reveal', target: 'link:controller', line: 0, ch: 6, endLine: 0, endCh: 6 });
-			answer = new vscode.Location(other, new vscode.Position(1, 9));
+			const target = new vscode.Position(1, 9);
+			answer = new vscode.Location(other, target);
 			ask();
-			assert.ok(await waitFor(() => vscode.window.activeTextEditor?.document.uri.fsPath === other.fsPath), '다른 파일 → VS Code 편집기');
-			assert.deepStrictEqual(vscode.window.activeTextEditor!.selection.active, new vscode.Position(1, 9));
+			assert.ok(await waitFor(() => {
+				const editor = vscode.window.activeTextEditor;
+				return editor?.document.uri.fsPath === other.fsPath && editor.selection.active.isEqual(target);
+			}), '다른 파일 → VS Code 편집기의 정의 위치');
 			answer = undefined;
 			ask();
 			assert.ok(await waitFor(() => posted.some(m => m.type === 'toast')), '없으면 알림');

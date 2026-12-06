@@ -1,5 +1,10 @@
 # 변경 내역
 
+## 1.29.0 (2026-12-06)
+
+- **Test** 탭에서 화면 Submission과 DataMap·DataList로 API 요청을 만들어 전송할 수 있습니다. cURL 가져오기, 환경 변수와 공통 헤더, 쿠키, 요청 저장과 최근 기록, 응답 본문·헤더 확인을 지원합니다.
+- 연결 탭이 많으면 탭 줄 가운데를 좌우로 스크롤할 수 있습니다. Design·Info·Script·Source·Test와 ERD는 같은 위치에 유지되며, 이동한 연결 탭은 자동으로 보이는 위치에 표시됩니다.
+
 ## 1.28.1 (2026-12-03)
 
 - UDC를 선택했을 때 Property 탭에 `id`만 보이던 문제를 고쳤습니다. Studio처럼 UDC XML Script의 JSDoc(`@property`·`@event`)을 읽어 Property·Event 탭에 속성·이벤트 목록을 보여 주며, JSDoc이 없으면 UDC 등록부의 속성 목록을 씁니다

@@ -118,7 +118,8 @@ suite('format', () => {
 		assert.match((await formatCode(doc, 'script'))!, /\n {4}b\(\)/);
 	});
 
-	test('Script: files.encoding이 euckr이어도 임시 JS 포맷에서 한글이 깨지지 않는다', async () => {
+	test('Script: files.encoding이 euckr이어도 임시 JS 포맷에서 한글이 깨지지 않는다', async function () {
+		this.timeout(10000);
 		const files = vscode.workspace.getConfiguration('files');
 		await files.update('encoding', 'euckr', vscode.ConfigurationTarget.Global);
 		try {

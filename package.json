@@ -12,7 +12,7 @@
   },
   "homepage": "https://github.com/castle-bird/ForWebsquare5#readme",
   "description": "VS Code에서 WebSquare5 에디터를 사용할 수 있게 해주는 비공식 확장",
-  "version": "1.28.1",
+  "version": "1.29.0",
   "icon": "media/logo.png",
   "engines": {
     "vscode": "^1.125.0"
@@ -575,6 +575,7 @@
     "saxes": "^6.0.0",
     "sql-formatter": "^15.9.0",
     "style-to-js": "^2.0.2",
+    "tldts": "^7.6.5",
     "zustand": "^5.0.15"
   }
 }

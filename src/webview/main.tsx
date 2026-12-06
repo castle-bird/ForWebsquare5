@@ -45,8 +45,9 @@ import '@xyflow/react/dist/style.css';
 import './style.css';
 
 const XML = xmlSupport();
-// 처음 화면에 필요 없는 것은 열 때 불러온다(ERD 그림 라이브러리, 테마 색 미리 보기의 Java 문법)
+// 처음 화면에 필요 없는 것은 열 때 불러온다(ERD 그림 라이브러리, Test 탭 API 테스트, 테마 색 미리 보기의 Java 문법)
 const UsedTablesPane = lazyComponent(() => import('./ui/usedTablesPane').then(m => ({ default: m.UsedTablesPane })));
+const TestPane = lazyComponent(() => import('./ui/testPane').then(m => ({ default: m.TestPane })));
 const ThemeColorsEditor = lazyComponent(() => import('./ui/themeColorsEditor').then(m => ({ default: m.ThemeColorsEditor })));
 
 /** 탭 줄 톱니바퀴 메뉴(null은 구분선). 찾기 어려운 설정·명령을 한곳에 */
@@ -100,6 +101,7 @@ function App() {
 	const otherSide = tabPosition === 'top' ? 'bottom' : 'top';
 	const events = api?.events;
 	const [activeTab, setActiveTab] = useState('Design');
+	const [revealVersion, setRevealVersion] = useState(0);
 	const [paletteOpen, setPaletteOpen] = useState(false);
 	/** Script 탭 안 오른쪽(미니맵과 우측 패널 사이) JS API 패널. 화면 XML마다 열고 닫은 상태를 기억하고, 기억이 없으면 설정(기본 열림)을 따른다. 닫아도 검색어·접힘은 jsApiView에 남는다 */
 	const jsApiDefault = useEditorStore(s => s.jsApiPanel);
@@ -179,7 +181,13 @@ function App() {
 	const linkTabs = useLinkTabs(activeTab, LOADING);
 	// 보고 있던 연결 탭이 지워지면 Design으로
 	const shownTab = FIXED_TABS.includes(activeTab) || activeTab === ERD_TAB || linkTabs.labels.includes(activeTab) ? activeTab : 'Design';
-	useTabHistory(shownTab, showTab, name => FIXED_TABS.includes(name) || name === ERD_TAB || linkTabs.labels.includes(name));
+	useTabHistory(shownTab, name => {
+		if (name === shownTab) {
+			setRevealVersion(version => version + 1);
+		} else {
+			showTab(name);
+		}
+	}, name => FIXED_TABS.includes(name) || name === ERD_TAB || linkTabs.labels.includes(name));
 	const pendingDataCreate = useRef<{ kind: DataKind; ids: Set<string>; version: number } | undefined>(undefined);
 	const scriptRef = useRef<CodeEditorHandle>(null);
 
@@ -198,6 +206,7 @@ function App() {
 				const label = useEditorStore.getState().linkTabs.find(t => linkTarget(t.id) === msg.target)?.label;
 				if (label) {
 					setActiveTab(label);
+					setRevealVersion(version => version + 1);
 				}
 			}
 			handleMessage(msg);
@@ -356,7 +365,7 @@ function App() {
 		<Group orientation="horizontal" className="shell">
 			<Panel minSize={200}>
 				<div className="canvas-frame">
-					<Tabs position={tabPosition} end={<><button className={`tab-settings codicon codicon-settings-gear${settingsMenu ? ' active' : ''}`} title="설정" aria-label="설정" aria-haspopup="menu" aria-expanded={!!settingsMenu} draggable={false}
+					<Tabs position={tabPosition} fixed={FIXED_TABS} revealVersion={revealVersion} end={<><button className={`tab-settings codicon codicon-settings-gear${settingsMenu ? ' active' : ''}`} title="설정" aria-label="설정" aria-haspopup="menu" aria-expanded={!!settingsMenu} draggable={false}
 						// 열려 있을 때 누르면 닫기만(바깥 클릭으로 닫힌 뒤 다시 열리지 않게)
 						onPointerDown={e => { if (settingsMenu) { e.stopPropagation(); } }}
 						onClick={e => { const button = e.currentTarget; setSettingsMenu(open => open ? undefined : button); }} />
@@ -370,7 +379,7 @@ function App() {
 								const target = root && insertTarget(root, selected === undefined ? undefined : pathTo(root, selected));
 								if (target && doc) { setGridCreate({ target, version: doc.version }); }
 							}} /><button className="tab-run codicon codicon-play" title="현재 화면 브라우저로 보기" aria-label="현재 화면 브라우저로 보기" draggable={false} disabled={shownTab !== 'Design' || !body}
-							onClick={() => { const page = pageSnapshot(styles?.css, styles?.imports); if (page) { previewStyles.current = styles; post({ type: 'openInBrowser', ...page }); } }} /></>} pinned={[ERD_TAB]} pinnedIcons={{ [ERD_TAB]: 'type-hierarchy' }} keepMounted={['Design', 'Script', 'Source', ERD_TAB, ...linkTabs.labels]} order={tabOrder} onReorder={setTabOrder} active={shownTab} onActive={showTab} hints={linkTabs.hints} keys={linkTabs.keys} onTabMenu={linkTabs.onTabMenu} onAdd={() => post({ type: 'addTab' })} items={{
+							onClick={() => { const page = pageSnapshot(styles?.css, styles?.imports); if (page) { previewStyles.current = styles; post({ type: 'openInBrowser', ...page }); } }} /></>} pinned={[ERD_TAB]} pinnedIcons={{ [ERD_TAB]: 'type-hierarchy' }} keepMounted={['Design', 'Script', 'Source', 'Test', ERD_TAB, ...linkTabs.labels]} order={tabOrder} onReorder={setTabOrder} active={shownTab} onActive={showTab} hints={linkTabs.hints} keys={linkTabs.keys} onTabMenu={linkTabs.onTabMenu} onAdd={() => post({ type: 'addTab' })} items={{
 						// 숨겨도 상태·DOM을 두고(돌아올 때 다시 그리지 않음) 숨은 동안의 갱신은 낮은 우선순위로 미리 그린다. 숨은 동안 효과(관찰자·키 입력)는 멈춘다
 						Design: <Activity mode={shownTab === 'Design' ? 'visible' : 'hidden'}>{doc?.error ? <p className="error">{doc.error}</p>
 							: body && defs ? <Group orientation="horizontal" className="design-layout">
@@ -406,6 +415,7 @@ function App() {
 							</Panel>}
 						</Group> : LOADING,
 						Source: doc ? <CodeEditor target="source" lang={XML} complete={xmlComplete} hover={xmlHoverSource} lint="xml" text={doc.text} version={doc.version} post={post} /> : LOADING,
+						Test: <Suspense fallback={LOADING}><TestPane root={root} /></Suspense>,
 						...linkTabs.items,
 					}} />
 				</div>

@@ -39,9 +39,10 @@ export function parseDataRef(value: string): { type: string; items: DataRefItem[
 	const body = m[2].trim();
 	let raw: unknown;
 	try { raw = /^[[{]/.test(body) ? JSON.parse(body) : body.split(','); } catch { return undefined; }
+	const stringField = (v: unknown) => typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean' ? String(v) : '';
 	const items = (Array.isArray(raw) ? raw : [raw]).map(x => typeof x === 'string' ? { id: x.trim(), action: '', key: '' }
 		: x && typeof x === 'object' && typeof (x as DataRefItem).id === 'string'
-			? { id: (x as DataRefItem).id, action: String((x as DataRefItem).action ?? ''), key: String((x as DataRefItem).key ?? '') } : undefined);
+			? { id: (x as DataRefItem).id, action: stringField((x as DataRefItem).action), key: stringField((x as DataRefItem).key) } : undefined);
 	return items.every(i => i?.id) ? { type: m[1], items: items as DataRefItem[] } : undefined;
 }
 

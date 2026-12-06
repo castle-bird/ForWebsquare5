@@ -16,6 +16,7 @@ import { registerSqlCompletion } from './vscode/sqlCompletion';
 import { registerMapperLink } from './vscode/mapperLink';
 import { registerScreenOpen, rememberScreenEditor } from './vscode/screenOpen';
 import { registerWpack } from './vscode/wpack';
+import { registerApiTest } from './vscode/apiTest';
 import { ScreenSession, VIEW_TYPE } from './vscode/screenSession';
 
 export { openFrame, VIEW_TYPE } from './vscode/screenSession';
@@ -28,6 +29,7 @@ export function activate(context: vscode.ExtensionContext) {
 	registerLinks(context);
 	registerSqlCompletion(context);
 	registerMapperLink(context);
+	registerApiTest(context);
 	registerCodeTheme(context, msg => panels.forEach(p => void p.webview.postMessage(msg)));
 	context.subscriptions.push(
 		vscode.commands.registerCommand('for-websquare5.createFile', createScreen),

@@ -32,7 +32,7 @@ export function useTabHistory(shownTab: string, show: (name: string) => void, ex
 		if (place === undefined) { post({ type: 'navigate', back: isBack }); return; }
 		(isBack ? forward.current : back.current).push(here.current);
 		here.current = place;
-		if (place.tab !== shownTab) { show(place.tab); }
+		show(place.tab);
 		place.restore?.();
 	};
 	useEffect(() => {

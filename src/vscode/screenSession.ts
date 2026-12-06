@@ -19,6 +19,7 @@ import { onDidChangeInstall, resolvePath, type SetupKey } from './setup';
 import { applyCodeEdit, applyNodeEdit, formatCode } from './documentEdit';
 import { LinkedFiles, type LinkMessage } from './links';
 import { UsedTablesStore, type TablesMessage } from './tables';
+import { ApiTestSession, type ApiTestMessage } from './apiTest';
 import { saveTabOrder, tabOrder } from './linkTabs';
 import { blameOn, jsApiFavorites, jsApiPanelFileOn, jsApiPanelOn, jsApiWidth, minimapOn, onBlameToggled, panelFont, reorderJsApiFavorites, saveBlame, saveJsApiFavorite, saveJsApiPanel, saveJsApiPanelFile, saveJsApiWidth, saveMinimap, savePanelFont, saveAnimation, saveTabPosition, animationOn, tabPosition } from './viewSettings';
 import { linkIdOf } from '../core/links';
@@ -49,7 +50,7 @@ const normPath = (p: string) => (path.sep === '\\' ? path.resolve(p).toLowerCase
 
 type Message<K extends ToExtension['type']> = Extract<ToExtension, { type: K }>;
 /** 연결 탭·ERD 저장소가 직접 받는 메시지를 뺀 모든 메시지에 처리기가 있어야 한다(새 메시지를 추가하면 여기서 컴파일 오류) */
-type Handlers = { [K in Exclude<ToExtension['type'], LinkMessage['type'] | TablesMessage['type']>]: (msg: Message<K>) => void };
+type Handlers = { [K in Exclude<ToExtension['type'], LinkMessage['type'] | TablesMessage['type'] | ApiTestMessage['type']>]: (msg: Message<K>) => void };
 type PopupEdit = Message<'editDataFields' | 'addSubmission' | 'editSubmission' | 'editChoices' | 'editGridCells' | 'createGrid'>;
 
 /** 확장 전체가 공유하는 저장소와 다른 화면에 알리기 */
@@ -94,6 +95,7 @@ export class ScreenSession {
 	private readonly browserPreview: BrowserPreview;
 	private readonly links: LinkedFiles;
 	private readonly usedTables: UsedTablesStore;
+	private readonly apiTest: ApiTestSession;
 	private readonly xmlBlame: ReturnType<typeof blameFeed>;
 	private readonly subs: vscode.Disposable[];
 
@@ -107,6 +109,7 @@ export class ScreenSession {
 		this.udcs = loadUdcs();
 		this.links = new LinkedFiles(document, this.post);
 		this.usedTables = new UsedTablesStore(document.uri, host.workspaceState, vscode.Uri.joinPath(host.tablesFolder, 'used-tables'), this.post);
+		this.apiTest = new ApiTestSession(document.uri.fsPath, this.post);
 		this.xmlBlame = blameFeed(() => this.sendBlame());
 		// 공통 JS(config.xml engine module)·프로젝트 CSS·config.xml이 바뀌면 다시 읽어 캔버스·미리보기·자동완성에 즉시 반영한다
 		const resourceWatcher = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(vscode.Uri.file(webRoot), '{**/*.js,**/*.css,websquare/config.xml}'));
@@ -328,7 +331,7 @@ export class ScreenSession {
 	}
 
 	private receive(msg: ToExtension) {
-		if (this.usedTables.handle(msg) || this.links.handle(msg)) {
+		if (this.usedTables.handle(msg) || this.links.handle(msg) || this.apiTest.handle(msg)) {
 			return;
 		}
 		(this.handlers[msg.type] as (msg: ToExtension) => void)(msg);
@@ -564,6 +567,7 @@ export class ScreenSession {
 		this.subs.forEach(s => s.dispose());
 		void this.links.dispose();
 		this.usedTables.dispose();
+		this.apiTest.dispose();
 	}
 }
 

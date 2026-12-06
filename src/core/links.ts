@@ -16,7 +16,8 @@ export function readLinkExts(value: unknown): string[] {
 }
 
 /** 지울 수 없는 탭 */
-export const FIXED_TABS = ['Design', 'Info', 'Script', 'Source'];
+export const FIXED_TABS = ['Design', 'Info', 'Script', 'Source', 'Test'];
+const RESERVED_NAMES = [...FIXED_TABS, 'ERD'].map(name => name.toLowerCase());
 
 export const DEFAULT_LINK_TABS: LinkTab[] = [
 	{ id: 'controller', label: 'Controller' },
@@ -37,8 +38,18 @@ const isLinkTab = (value: unknown): value is LinkTab => {
 };
 
 /** 저장된 탭 목록(예전 판이 같이 저장한 탭별 확장자 등은 버림). 없거나 모양이 틀리면 기본 5개 */
-export const readLinkTabs = (stored: unknown): LinkTab[] =>
-	Array.isArray(stored) && stored.every(isLinkTab) ? stored.map(({ id, label }) => ({ id, label })) : DEFAULT_LINK_TABS;
+export function readLinkTabs(stored: unknown): LinkTab[] {
+	if (!Array.isArray(stored) || !stored.every(isLinkTab)) { return DEFAULT_LINK_TABS; }
+	const taken = new Set(stored.map(t => t.label.toLowerCase()));
+	return stored.map(({ id, label }) => {
+		if (!RESERVED_NAMES.includes(label.toLowerCase())) { return { id, label }; }
+		const base = `${label} (연결)`;
+		let name = base;
+		for (let n = 2; taken.has(name.toLowerCase()); n++) { name = `${base} ${n}`; }
+		taken.add(name.toLowerCase());
+		return { id, label: name };
+	});
+}
 
 /** 입력한 경로의 앞뒤 공백·따옴표 제거 (Windows "경로로 복사"는 따옴표를 붙인다) */
 export const cleanPath = (input: string) => input.trim().replace(/^(["'])(.*)\1$/, '$2').trim();
@@ -60,7 +71,7 @@ export function tabNameProblem(input: string, tabs: LinkTab[]): string | undefin
 	if (name.length > 30) {
 		return '탭 이름은 30자까지입니다.';
 	}
-	return FIXED_TABS.some(same) || tabs.some(t => same(t.label)) ? `이미 있는 탭 이름입니다: ${name}` : undefined;
+	return RESERVED_NAMES.some(same) || tabs.some(t => same(t.label)) ? `이미 있는 탭 이름입니다: ${name}` : undefined;
 }
 
 /** 지금 탭들과 겹치지 않는 새 id */
