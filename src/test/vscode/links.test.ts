@@ -87,7 +87,7 @@ statementType (STATEMENT|PREPARED) "PREPARED"
 		assert.deepStrictEqual(readLinkTabs([]), [], '전부 지운 상태는 그대로');
 		assert.deepStrictEqual(readLinkTabs([{ id: 'controller', label: 'C', exts: ['.java'] }]), [{ id: 'controller', label: 'C' }], '예전 판의 탭별 확장자는 버림');
 		assert.strictEqual(tabNameProblem(' DTO ', DEFAULT_LINK_TABS), undefined);
-		for (const name of ['', '  ', 'source', 'Design', 'test', 'controller', 'x'.repeat(31)]) {
+		for (const name of ['', '  ', 'source', 'Design', 'api', 'controller', 'x'.repeat(31)]) {
 			assert.ok(tabNameProblem(name, DEFAULT_LINK_TABS), `거부: "${name}"`);
 		}
 		assert.strictEqual(newTabId(DEFAULT_LINK_TABS), 'tab1');

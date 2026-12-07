@@ -295,7 +295,8 @@ export const useEditorStore = create<EditorState>((set, get) => ({
 		} else if (incoming.type === 'paletteFavorites') {
 			set({ paletteFavorites: incoming.keys });
 		} else if (incoming.type === 'tabOrder') {
-			set({ tabOrder: incoming.order });
+			// 1.29.0의 Test 탭은 API 탭이 됐다(연결 탭은 Test라는 이름을 쓸 수 없었으므로 Test는 늘 이 탭)
+			set({ tabOrder: incoming.order.map(name => name === 'Test' ? 'API' : name) });
 		} else if (incoming.type === 'tabPosition') {
 			set({ tabPosition: incoming.position });
 		} else if (incoming.type === 'panelFont') {

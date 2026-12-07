@@ -1,4 +1,4 @@
-import { Activity, Suspense, lazy as lazyComponent, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
+import { Activity, Fragment, Suspense, lazy as lazyComponent, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Group, Panel, Separator, usePanelRef } from 'react-resizable-panels';
 import type { SettingsMenuItem, ToWebview } from '../core/protocol';
@@ -7,7 +7,7 @@ import { DATA_KINDS, modelParts, type DataKind } from '../core/data';
 
 import { Canvas } from './design/canvas';
 import { pageSnapshot } from './design/pageSnapshot';
-import { PropertyPane } from './ui/properties';
+import { PropertyPane, eventMenuItems } from './ui/properties';
 
 
 import { useEditorPopups } from './ui/editorPopups';
@@ -33,7 +33,7 @@ import { useFold } from './ui/tree';
 import { TreePane } from './ui/treePane';
 import { JsApiPane, useJsApiView } from './ui/jsApiPane';
 import { useEventHandler } from './eventHandler';
-import { useComponentShortcuts } from './componentShortcuts';
+import { inEditable, useComponentShortcuts } from './componentShortcuts';
 import { canMerge, canUnmerge, gridOfCells, post, targets, useEditorStore } from './store';
 import { wrapProblem } from '../core/wrap';
 import { isMergeCell } from '../core/merge';
@@ -45,7 +45,7 @@ import '@xyflow/react/dist/style.css';
 import './style.css';
 
 const XML = xmlSupport();
-// 처음 화면에 필요 없는 것은 열 때 불러온다(ERD 그림 라이브러리, Test 탭 API 테스트, 테마 색 미리 보기의 Java 문법)
+// 처음 화면에 필요 없는 것은 열 때 불러온다(ERD 그림 라이브러리, API 탭 API 테스트, 테마 색 미리 보기의 Java 문법)
 const UsedTablesPane = lazyComponent(() => import('./ui/usedTablesPane').then(m => ({ default: m.UsedTablesPane })));
 const TestPane = lazyComponent(() => import('./ui/testPane').then(m => ({ default: m.TestPane })));
 const ThemeColorsEditor = lazyComponent(() => import('./ui/themeColorsEditor').then(m => ({ default: m.ThemeColorsEditor })));
@@ -175,6 +175,10 @@ function App() {
 		pasteAt?: number;
 		wrap?: { indexes: number[]; version: number; problem?: string };
 		cssRules?: number[];
+		/** 이벤트 하위 메뉴 대상 컴포넌트 */
+		events?: XmlNode;
+		/** 소스 보기 대상(그리드 안 column 등 누른 노드 그대로) */
+		source?: XmlNode;
 		grid?: { hasFooter: boolean; at: number; onColumn: boolean; column?: { index: number; cells: number[]; left: boolean; right: boolean } } }>();
 	const [gridBind, setGridBind] = useState<{ grid: number; list: number }>();
 	const [gridCreate, setGridCreate] = useState<{ target: XmlNode; version: number }>();
@@ -261,6 +265,45 @@ function App() {
 	// eslint-disable-next-line react-hooks/exhaustive-deps -- outline·data 객체는 매 렌더 새로 만들어짐
 	useEffect(() => { if (remap) { outline.remap(remap.to); data.remap(remap.to); } }, [remap]);
 	const openEventHandler = useEventHandler({ doc, defs: defs?.defs, events, scriptRef, editAttr, showScript: () => setActiveTab('Script') });
+	// 소스 보기 ↔ 디자인에서 보기: 노드 위치(start·end)는 원문 기준, 편집기는 CRLF를 한 글자로 센다
+	const sourceRef = useRef<CodeEditorHandle>(null);
+	const crlfs = useMemo(() => [...doc?.text.matchAll(/\r\n/g) ?? []].map(m => m.index), [doc?.text]);
+	const showSource = (n: XmlNode) => {
+		if (n.start < 0) { return; }
+		const at = (i: number) => i - crlfs.filter(c => c < i).length;
+		showTab('Source');
+		// 닫는 태그까지 골라 범위를 보이고 커서는 여는 태그에
+		requestAnimationFrame(() => sourceRef.current?.focusFound(() => ({ from: at(n.end), to: at(n.start) })));
+	};
+	const showInDesign = () => {
+		const pos = sourceRef.current?.cursor();
+		if (pos === undefined || !body) { return; }
+		const offset = pos + crlfs.filter((c, k) => c - k < pos).length;
+		const find = (n: XmlNode): XmlNode | undefined => n.start <= offset && offset < n.end ? n.children.map(find).find(Boolean) ?? n : undefined;
+		const found = find(body);
+		if (!found) {
+			post({ type: 'warn', message: 'body 안의 태그에 커서를 두고 실행해 주세요.' });
+			return;
+		}
+		setSelected(found.index);
+		showTab('Design');
+	};
+	const goKey = useRef<(e: KeyboardEvent) => void>(undefined);
+	goKey.current = e => {
+		if (e.key !== 'F12' || e.shiftKey || e.ctrlKey || e.metaKey || e.altKey) { return; }
+		if (shownTab === 'Source' && (e.target as Element).closest?.('.code-editor')) {
+			e.preventDefault();
+			showInDesign();
+		} else if (node && !inEditable(e)) {
+			e.preventDefault();
+			showSource(node);
+		}
+	};
+	useEffect(() => {
+		const onKey = (e: KeyboardEvent) => goKey.current?.(e);
+		window.addEventListener('keydown', onKey);
+		return () => window.removeEventListener('keydown', onKey);
+	}, []);
 	const { openSubmissionEditor, openDataPopup, openDataEditor, openGridCells, openImagePicker, openEditor, editors } = useEditorPopups(openEventHandler, () => {
 		const submissionRoot = dataRoots.find(n => n.index === -1);
 		if (submissionRoot) { data.reveal([submissionRoot]); }
@@ -330,13 +373,15 @@ function App() {
 		setDataMenu({ x, y, index, mergeOnly: true, pasteAt, wrap });
 		return true;
 	};
+	const defFor = (n: XmlNode) => n.udc ? udcDef(localName(n.tag), doc?.projectUdcs?.find(p => p.name === localName(n.tag) && !p.require)) : defOf(n, defs?.defs);
+	const eventTarget = (n?: XmlNode) => n && eventMenuItems(n, defFor(n)).length ? n : undefined;
 	const canvasContext = (index: number, x: number, y: number, cssRules?: number[]) => {
 		const path = body && pathTo(body, index);
 		const grid = path?.filter(n => isWs(n, 'gridView')).at(-1), clicked = path?.at(-1);
 		const cell = clicked && isMergeCell(clicked) ? clicked : undefined;
 		if (!grid && !cell) {
 			if (!keepsSelection(index)) { setSelected(index); }
-			setDataMenu({ x, y, index, mergeOnly: true, pasteAt: pasteTarget(index), cssRules, wrap: wrapTarget(index) });
+			setDataMenu({ x, y, index, mergeOnly: true, pasteAt: pasteTarget(index), cssRules, wrap: wrapTarget(index), events: eventTarget(clicked), source: clicked });
 			return;
 		}
 		// 여러 칸을 골라 둔 채 그 안에서 열었으면 고른 칸들, 아니면 누른 칸
@@ -344,7 +389,7 @@ function App() {
 		const column = grid && path && isWs(path.at(-1), 'column') ? path.at(-1) : undefined;
 		if (!multi) { setSelected(grid ? grid.index : cell!.index); }
 		setDataMenu({ x, y, cssRules, index: (grid ?? cell)!.index, merge: cell ? canMerge() : undefined, unmerge: cell ? picked.map(n => n.index) : undefined, mergeOnly: !grid,
-			wrap: clicked === grid ? wrapTarget(index) : undefined,
+			wrap: clicked === grid ? wrapTarget(index) : undefined, events: eventTarget(grid ?? cell), source: clicked,
 			pasteAt: pasteTarget(cell && !multi ? cell.index : index),
 			...grid && { grid: { hasFooter: grid.children.some(c => isWs(c, 'footer')), at: index, onColumn: !!column,
 				column: column && { index: column.index, cells: (multi && root && gridOfCells(root, picked) === grid ? picked : [column]).map(n => n.index),
@@ -358,7 +403,11 @@ function App() {
 			canvasContext(n.index, e.clientX, e.clientY);
 			return;
 		}
-		if (pasteMenu(n.index, e.clientX, e.clientY)) { e.preventDefault(); }
+		e.preventDefault();
+		if (!pasteMenu(n.index, e.clientX, e.clientY)) {
+			setDataMenu({ x: e.clientX, y: e.clientY, index: n.index, mergeOnly: true });
+		}
+		setDataMenu(menu => menu && { ...menu, events: eventTarget(n), source: n });
 	};
 
 	return (<>
@@ -379,7 +428,7 @@ function App() {
 								const target = root && insertTarget(root, selected === undefined ? undefined : pathTo(root, selected));
 								if (target && doc) { setGridCreate({ target, version: doc.version }); }
 							}} /><button className="tab-run codicon codicon-play" title="현재 화면 브라우저로 보기" aria-label="현재 화면 브라우저로 보기" draggable={false} disabled={shownTab !== 'Design' || !body}
-							onClick={() => { const page = pageSnapshot(styles?.css, styles?.imports); if (page) { previewStyles.current = styles; post({ type: 'openInBrowser', ...page }); } }} /></>} pinned={[ERD_TAB]} pinnedIcons={{ [ERD_TAB]: 'type-hierarchy' }} keepMounted={['Design', 'Script', 'Source', 'Test', ERD_TAB, ...linkTabs.labels]} order={tabOrder} onReorder={setTabOrder} active={shownTab} onActive={showTab} hints={linkTabs.hints} keys={linkTabs.keys} onTabMenu={linkTabs.onTabMenu} onAdd={() => post({ type: 'addTab' })} items={{
+							onClick={() => { const page = pageSnapshot(styles?.css, styles?.imports); if (page) { previewStyles.current = styles; post({ type: 'openInBrowser', ...page }); } }} /></>} pinned={[ERD_TAB]} pinnedIcons={{ [ERD_TAB]: 'type-hierarchy' }} keepMounted={['Design', 'Script', 'Source', 'API', ERD_TAB, ...linkTabs.labels]} order={tabOrder} onReorder={setTabOrder} active={shownTab} onActive={showTab} hints={linkTabs.hints} keys={linkTabs.keys} onTabMenu={linkTabs.onTabMenu} onAdd={() => post({ type: 'addTab' })} items={{
 						// 숨겨도 상태·DOM을 두고(돌아올 때 다시 그리지 않음) 숨은 동안의 갱신은 낮은 우선순위로 미리 그린다. 숨은 동안 효과(관찰자·키 입력)는 멈춘다
 						Design: <Activity mode={shownTab === 'Design' ? 'visible' : 'hidden'}>{doc?.error ? <p className="error">{doc.error}</p>
 							: body && defs ? <Group orientation="horizontal" className="design-layout">
@@ -414,8 +463,8 @@ function App() {
 								</aside>
 							</Panel>}
 						</Group> : LOADING,
-						Source: doc ? <CodeEditor target="source" lang={XML} complete={xmlComplete} hover={xmlHoverSource} lint="xml" text={doc.text} version={doc.version} post={post} /> : LOADING,
-						Test: <Suspense fallback={LOADING}><TestPane root={root} /></Suspense>,
+						Source: doc ? <CodeEditor ref={sourceRef} target="source" lang={XML} complete={xmlComplete} hover={xmlHoverSource} lint="xml" text={doc.text} version={doc.version} post={post} /> : LOADING,
+						API: <Suspense fallback={LOADING}><TestPane root={root} script={doc?.script.text} /></Suspense>,
 						...linkTabs.items,
 					}} />
 				</div>
@@ -425,7 +474,7 @@ function App() {
 				<div className="right-panel-content" data-panel-font={panelFont} inert={!rightOpen}>
 				<Group orientation="vertical">
 					<Panel className="right-panel-top" panelRef={rightTopPanel} defaultSize="50%" minSize={120} collapsible collapsedSize={34} onResize={syncRightSplit}>
-						<PropertyPane node={node} def={node && (node.udc ? udcDef(localName(node.tag), doc?.projectUdcs?.find(p => p.name === localName(node.tag) && !p.require)) : defOf(node, defs?.defs))} choices={cellIds || classNames.length ? { ...cellIds && { id: cellIds }, ...classNames.length && { class: classNames } } : undefined} warning={defs?.error} designVisible={shownTab === 'Design'}
+						<PropertyPane node={node} def={node && defFor(node)} choices={cellIds || classNames.length ? { ...cellIds && { id: cellIds }, ...classNames.length && { class: classNames } } : undefined} warning={defs?.error} designVisible={shownTab === 'Design'}
 							maximized={rightSplit === 'top'} collapsed={rightSplit === 'bottom'} onToggleMaximize={() => toggleRightMax('top')} onPickImage={openImagePicker}
 							onEdit={editSelected} onScript={eventName => node && openEventHandler(node, eventName)} />
 					</Panel>
@@ -440,12 +489,21 @@ function App() {
 			</Panel>
 		</Group>
 		{dataMenu && <Menu key={`${dataMenu.x},${dataMenu.y}`} x={dataMenu.x} y={dataMenu.y} onClose={() => setDataMenu(undefined)}>
-				{dataMenu.cssRules && <>
-					<Submenu label="CSS 보기">
+				{(dataMenu.cssRules || dataMenu.events || dataMenu.source) && <>
+					{dataMenu.source && <button role="menuitem" onClick={() => { setDataMenu(undefined); showSource(dataMenu.source!); }}>소스 보기<kbd>F12</kbd></button>}
+					{dataMenu.events && <Submenu label="이벤트">
+						{eventMenuItems(dataMenu.events, defFor(dataMenu.events)).map((item, i, items) => <Fragment key={item.name}>
+							{i > 0 && item.rank !== items[i - 1].rank && <div className="menu-separator" role="separator" />}
+							<button role="menuitem" title={item.handler ? `${item.handler}로 이동` : `scwin.${dataMenu.events!.attrs.id ?? '{ID}'}_${item.name} 만들기`}
+								onClick={() => { setDataMenu(undefined); openEventHandler(dataMenu.events!, item.name); }}>
+								{item.label}{item.handler && <span className="menu-detail">{item.handler}</span>}</button>
+						</Fragment>)}
+					</Submenu>}
+					{dataMenu.cssRules && <Submenu label="CSS 보기">
 						{dataMenu.cssRules.length ? dataMenu.cssRules.map(i => <button key={i} role="menuitem"
 							onClick={() => { setDataMenu(undefined); post({ type: 'openCss', rules: [i] }); }}>{styles?.rules?.[i].file.split(/[\\/]/).at(-1)}</button>)
 							: <button role="menuitem" disabled>일치하는 CSS 없음</button>}
-					</Submenu>
+					</Submenu>}
 					{(!dataMenu.mergeOnly || dataMenu.merge !== undefined || dataMenu.pasteAt !== undefined || dataMenu.wrap) && <div className="menu-separator" role="separator" />}
 				</>}
 				{dataMenu.wrap && <button role="menuitem" disabled={!!dataMenu.wrap.problem} title={dataMenu.wrap.problem}
@@ -507,6 +565,8 @@ function App() {
 			{/* 안내만 하는 줄(누를 수 없음): 코드 탭 단축키(포맷은 VS Code 기본 Shift+Alt+F와 겹치지 않게 IntelliJ 키) */}
 			<div className="menu-hint">Format: Ctrl+Alt+L</div>
 			<div className="menu-hint">Go to Symbol: Ctrl+Shift+O</div>
+			{/* Design 캔버스에서 고른 뒤의 F2(이클립스처럼). Outline에서 고른 뒤의 F2는 id 바꾸기 */}
+			<div className="menu-hint">Select Parent (Design): F2</div>
 		</Menu>}
 		{themeColors && <Suspense><ThemeColorsEditor onClose={() => setThemeColors(false)} /></Suspense>}
 		<Toast />

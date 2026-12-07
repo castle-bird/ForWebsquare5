@@ -109,8 +109,10 @@ export interface CodeEditorHandle {
 	appendAndFocus(text: string, cursorOffset: number): void;
 	/** 현재 커서(선택) 위치에 글자를 넣고 포커스한다. template(CodeMirror 스니펫)이 있으면 그것으로 넣어 자리를 Tab으로 옮겨 다닌다. 읽기 전용이거나 편집기가 없으면 false */
 	insertAtCursor(text: string, template?: string): boolean;
-	/** 이 편집기 글자(줄바꿈은 \n)에서 찾은 범위를 골라 보인다. 원문 위치를 넘기면 CRLF 파일에서 줄 수만큼 밀린다 */
+	/** 이 편집기 글자(줄바꿈은 \n)에서 찾은 범위를 골라 to(커서) 쪽을 보인다. 원문 위치를 넘기면 CRLF 파일에서 줄 수만큼 밀린다 */
 	focusFound(find: (text: string) => { from: number; to: number } | undefined): void;
+	/** 커서 위치(편집기 글자 기준) */
+	cursor(): number | undefined;
 }
 
 export const CodeEditor = forwardRef<CodeEditorHandle, {
@@ -456,9 +458,10 @@ export const CodeEditor = forwardRef<CodeEditorHandle, {
 				return;
 			}
 			const { from, to } = found;
-			editor.dispatch({ selection: { anchor: from, head: to }, effects: EditorView.scrollIntoView(from, { y: 'center' }) });
+			editor.dispatch({ selection: { anchor: from, head: to }, effects: EditorView.scrollIntoView(to, { y: 'center' }) });
 			editor.focus();
 		},
+		cursor: () => view.current?.state.selection.main.head,
 	}), []);
 
 	useEffect(() => {

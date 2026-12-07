@@ -55,6 +55,15 @@ function eventGroups(node: XmlNode, def?: ComponentDef): RowGroup[] {
 	return sortGroups(new Map([['Event', { category: 'Event', order: 0, rows: [...rows.values()] }]]));
 }
 
+const CLICK_FIRST = new Set(['anchor', 'trigger', 'button']);
+
+/** 우클릭 > 이벤트 메뉴: Event 탭과 같은 목록. 버튼류는 onclick을 맨 위로, 그다음 핸들러가 연결된 것, 나머지 */
+export function eventMenuItems(node: XmlNode, def?: ComponentDef) {
+	const rows = eventGroups(node, def)[0].rows;
+	const first = (r: Row) => r.name === 'onclick' && !!def && CLICK_FIRST.has(def.realType) ? 0 : r.value ? 1 : 2;
+	return rows.map(r => ({ name: r.name, label: r.display ?? r.name, handler: r.value, rank: first(r) })).sort((a, b) => a.rank - b.rank);
+}
+
 const sortGroups = (groups: Map<string, RowGroup>) => [...groups.values()]
 	.sort((a, b) => a.order - b.order)
 	.map(g => ({ ...g, rows: g.rows.sort((a, b) => a.name.localeCompare(b.name)) }));

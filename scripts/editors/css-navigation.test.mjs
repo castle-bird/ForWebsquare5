@@ -34,8 +34,10 @@ export default async function ({ page }) {
 		await page.waitForSelector('.context-menu');
 	};
 	const submenu = '.context-menu[aria-label="CSS 보기"]';
+	// 메뉴 위는 소스 보기·이벤트(Studio 순서), 그 아래 CSS 보기
+	const cssTrigger = '.context-menu button[aria-haspopup="menu"]::-p-text(CSS 보기)';
 	const show = async () => {
-		const trigger = await page.$('.context-menu button[aria-haspopup="menu"]');
+		const trigger = await page.$(cssTrigger);
 		await trigger.click();
 		await page.waitForSelector(submenu, { visible: true });
 	};
@@ -47,13 +49,13 @@ export default async function ({ page }) {
 		return page.evaluate(() => window.sent.find(m => m.type === 'openCss').rules);
 	};
 	await open('cssInput');
-	assert.equal(await page.$eval('.context-menu button', b => b.textContent), 'CSS 보기');
+	assert.deepEqual(await page.$$eval('.context-menu button', bs => bs.slice(0, 3).map(b => b.textContent)), ['소스 보기F12', '이벤트', 'CSS 보기']);
 	assert.equal(await page.$eval('.context-menu button .codicon-chevron-right', e => getComputedStyle(e).fontFamily), 'codicon', '하위 메뉴 화살표는 VS Code Codicon');
-	await page.hover('.context-menu button[aria-haspopup="menu"]');
+	await page.hover(cssTrigger);
 	await page.waitForSelector(submenu, { visible: true });
 	assert.deepEqual(await page.$$eval(submenu + ' button', bs => bs.map(b => b.textContent)), ['common.css', 'screen.css', 'common.css'], '파일명만 표시, 같은 이름의 다른 위치도 보존');
 	const position = await page.evaluate(() => {
-		const trigger = document.querySelector('.context-menu button[aria-haspopup="menu"]').getBoundingClientRect();
+		const trigger = [...document.querySelectorAll('.context-menu button[aria-haspopup="menu"]')].find(b => b.textContent === 'CSS 보기').getBoundingClientRect();
 		const child = document.querySelector('.context-menu[aria-label="CSS 보기"]').getBoundingClientRect();
 		return { right: trigger.right, left: child.left, top: trigger.top, childTop: child.top };
 	});
@@ -72,6 +74,7 @@ export default async function ({ page }) {
 	await page.keyboard.press('Escape');
 	assert.equal(await page.$('.context-menu'), null);
 	await open('cssInput');
+	await page.$eval(cssTrigger, b => b.focus());
 	await page.keyboard.press('ArrowRight');
 	await page.waitForFunction(() => document.activeElement?.textContent === 'common.css');
 	await page.keyboard.press('ArrowDown');
@@ -91,7 +94,7 @@ export default async function ({ page }) {
 	await show();
 	const edge = await page.evaluate(() => {
 		const child = document.querySelector('.context-menu[aria-label="CSS 보기"]').getBoundingClientRect();
-		const trigger = document.querySelector('.context-menu button[aria-haspopup="menu"]').getBoundingClientRect();
+		const trigger = [...document.querySelectorAll('.context-menu button[aria-haspopup="menu"]')].find(b => b.textContent === 'CSS 보기').getBoundingClientRect();
 		return { left: child.left, right: child.right, top: child.top, bottom: child.bottom, triggerLeft: trigger.left, width: innerWidth, height: innerHeight };
 	});
 	assert.ok(edge.left >= 0 && edge.right <= edge.width && edge.top >= 0 && edge.bottom <= edge.height, '가장자리에서도 메뉴가 화면 안에 표시');

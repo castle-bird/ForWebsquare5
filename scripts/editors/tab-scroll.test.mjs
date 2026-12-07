@@ -23,7 +23,7 @@ export default async function ({ page, lastSent }) {
 	assert.ok(await page.$eval(viewport, e => e.scrollWidth > e.clientWidth), '연결 탭이 넘침');
 	assert.ok(await page.$$eval('.tab-scroll-track > button', buttons => buttons.every(b => b.clientWidth >= b.scrollWidth && getComputedStyle(b).flexShrink === '0')), '연결 탭 이름과 자연 너비 유지');
 	const fixed = await fixedButtons();
-	for (const name of ['Design', 'Info', 'Script', 'Source', 'Test', 'ERD', '탭 추가', '팔레트', 'JS API', '설정', '우측 패널']) {
+	for (const name of ['Design', 'Info', 'Script', 'Source', 'API', 'ERD', '탭 추가', '팔레트', 'JS API', '설정', '우측 패널']) {
 		assert.ok(fixed.some(([label]) => label === name), `${name} 고정`);
 	}
 	assert.ok(await page.$eval('.tab-divider', e => e.getAttribute('aria-hidden') === 'true' && e.getBoundingClientRect().width > 0), '두 영역 사이 구분선');
@@ -75,7 +75,7 @@ export default async function ({ page, lastSent }) {
 	const added = { id: 'newLink', label: 'Newly Added Service' };
 	await page.evaluate((tabs, added) => window.send({ type: 'linkTabs', tabs: [...tabs, added], exts: ['.java'], select: added.label }), tabs, added);
 	await visible(added.label);
-	await page.evaluate(() => window.tab('Test').focus());
+	await page.evaluate(() => window.tab('API').focus());
 	await page.keyboard.press('Tab');
 	assert.equal(await page.evaluate(() => document.activeElement.textContent), first.label, '키보드로 연결 탭에 포커스');
 	await page.keyboard.press('Enter');

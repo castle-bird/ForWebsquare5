@@ -16,7 +16,7 @@ export function readLinkExts(value: unknown): string[] {
 }
 
 /** 지울 수 없는 탭 */
-export const FIXED_TABS = ['Design', 'Info', 'Script', 'Source', 'Test'];
+export const FIXED_TABS = ['Design', 'Info', 'Script', 'Source', 'API'];
 const RESERVED_NAMES = [...FIXED_TABS, 'ERD'].map(name => name.toLowerCase());
 
 export const DEFAULT_LINK_TABS: LinkTab[] = [

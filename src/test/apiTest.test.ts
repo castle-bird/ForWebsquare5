@@ -3,7 +3,7 @@ import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { gzipSync } from 'node:zlib';
 import {
-	cookieHeader, dataCollections, insertDataCollection, isTlsCertError, parseCurl, prettyBody, prettyJson, prettyXml, queryParams, readConfig, resolveRequest, storeCookies, submissionDrafts, substitute, withParams,
+	cookieHeader, dataCollections, insertDataCollection, isTlsCertError, parseCurl, prettyBody, prettyJson, prettyXml, queryParams, readConfig, resolveRequest, storeCookies, submissionDrafts, substitute, withBodyMode, withParams,
 	type ApiCookie, type ApiRequest,
 } from '../core/apiTest';
 import { readLinkTabs } from '../core/links';
@@ -13,7 +13,7 @@ import { ApiTestSession, executeRequest, registerApiTest } from '../vscode/apiTe
 
 const base: ApiRequest = { method: 'GET', url: '', headers: [], bodyMode: 'none', body: '', form: [], cookie: '' };
 
-suite('API 테스트(Test 탭)', () => {
+suite('API 테스트(API 탭)', () => {
 	test('Submission → 요청 초안: {{baseUrl}}+action, mediatype, ref의 DataMap 객체·DataList 배열 견본', () => {
 		const root = parseXml(`<html xmlns="http://www.w3.org/1999/xhtml" xmlns:w2="http://www.inswave.com/websquare" xmlns:xf="http://www.w3.org/2002/xforms"><head><xf:model>
 			<w2:dataCollection baseNode="payload">
@@ -31,6 +31,25 @@ suite('API 테스트(Test 탭)', () => {
 		assert.deepStrictEqual([get.request.url, get.request.bodyMode], ['{{baseUrl}}/api/get.do?page=2&flag&keyword#anchor', 'none'], 'GET은 기존 쿼리에 없는 키만 추가');
 		assert.deepStrictEqual([form.request.url, form.request.bodyMode, form.request.form.map(f => f.key)], ['http://other/x.do', 'form', ['keyword', 'page']]);
 		assert.deepStrictEqual([xml.request.bodyMode, xml.request.body], ['xml', '<payload>\n  <dlt_list>\n    <row>\n      <col1></col1>\n    </row>\n  </dlt_list>\n</payload>']);
+	});
+
+	test('XML action이 비면 Script에서 글자 그대로 넣은 action을 쓴다(변수·이어 붙이기는 건너뜀)', () => {
+		const root = parseXml(`<html xmlns:xf="http://www.w3.org/2002/xforms"><head><xf:model>
+			<xf:submission id="sbm_a" action=""/><xf:submission id="sbm_b"/><xf:submission id="sbm_c"/><xf:submission id="sbm_d"/><xf:submission id="sbm_e" action=""/>
+		</xf:model></head><body/></html>`);
+		const script = `sbm_a.action = "/a.do";
+			$p.getSubmission('sbm_b').action = '/b.do';
+			var opt = { action : "/c.do", id: "sbm_c", ref: "data:json,dma" };
+			sbm_d.action = base + "/d.do";
+			xsbm_e.action = "/wrong.do";`;
+		assert.deepStrictEqual(submissionDrafts(root, script).map(d => d.request.url), ['{{baseUrl}}/a.do', '{{baseUrl}}/b.do', '{{baseUrl}}/c.do', '{{baseUrl}}/', '{{baseUrl}}/']);
+	});
+
+	test('큰 JSON 응답 정렬은 크기에 비례(1MB가 제곱 시간이면 웹뷰가 멈춤)', () => {
+		const body = JSON.stringify({ rows: Array.from({ length: 16000 }, (_, i) => ({ id: i, name: `user${i}`, use: 'Y' })) });
+		const started = performance.now();
+		assert.strictEqual(prettyJson(body), JSON.stringify(JSON.parse(body), null, 2));
+		assert.ok(performance.now() - started < 3000, `${Math.round(performance.now() - started)}ms`);
 	});
 
 	test('{{변수}} 치환·없는 변수 표시, 공통 헤더(요청이 우선)·본문 종류별 Content-Type', () => {
@@ -59,9 +78,17 @@ suite('API 테스트(Test 탭)', () => {
 		assert.deepStrictEqual(next.missing, []);
 	});
 
-	test('기존 Test 연결 탭을 이름 충돌 없이 유지', () => {
-		assert.deepStrictEqual(readLinkTabs([{ id: 'test', label: 'Test' }, { id: 'second', label: 'Test (연결)' }]),
-			[{ id: 'test', label: 'Test (연결) 2' }, { id: 'second', label: 'Test (연결)' }]);
+	test('본문 형식을 바꾸면 Content-Type 헤더도 맞춤(charset 유지, 없으면 추가, 없음이면 삭제)', () => {
+		const json = { ...base, headers: [{ key: 'X-App', value: '1', enabled: true }, { key: 'content-type', value: 'application/json; charset=UTF-8', enabled: false }] };
+		assert.deepStrictEqual(withBodyMode(json, 'xml').headers[1], { key: 'content-type', value: 'application/xml; charset=UTF-8', enabled: true });
+		assert.deepStrictEqual(withBodyMode(base, 'form').headers, [{ key: 'Content-Type', value: 'application/x-www-form-urlencoded', enabled: true }]);
+		assert.deepStrictEqual(withBodyMode(json, 'none').headers.map(h => h.key), ['X-App']);
+		assert.strictEqual(withBodyMode(json, 'raw').headers[1].value, 'application/json; charset=UTF-8', 'Raw는 정한 형식 유지');
+	});
+
+	test('기존 API 연결 탭을 이름 충돌 없이 유지', () => {
+		assert.deepStrictEqual(readLinkTabs([{ id: 'api', label: 'API' }, { id: 'second', label: 'API (연결)' }]),
+			[{ id: 'api', label: 'API (연결) 2' }, { id: 'second', label: 'API (연결)' }]);
 	});
 
 	test('Cookie Jar: Domain·Path·Secure·만료, 직접 넣은 쿠키가 같은 이름보다 우선', () => {
@@ -136,7 +163,7 @@ suite('API 테스트(Test 탭)', () => {
 		assert.deepStrictEqual(JSON.parse(added.body ?? '').dataMap1, { key: '' });
 	});
 
-	test('환경·쿠키는 공유하고 저장 요청·최근 기록은 화면별로 분리 보호', async () => {
+	test('환경·쿠키·공용 요청은 공유하고 화면 요청은 화면별로 분리 보호', async () => {
 		const prefix = 'for-websquare5.apiTest.';
 		const saved = { ...base, id: 'one', name: '저장 요청', cookie: 'sid=session' };
 		const plain = new Map<string, unknown>([
@@ -160,7 +187,7 @@ suite('API 테스트(Test 탭)', () => {
 		let onLoaded = () => {}, onSaved = () => {};
 		const firstPanel = new ApiTestSession('screen.xml', async msg => {
 			messages.push(msg);
-			if (msg.type === 'apiHistory') { onLoaded(); }
+			if (msg.type === 'apiCookies') { onLoaded(); }
 			if (msg.type === 'apiRequests' && msg.requests.length) { onSaved(); }
 		});
 		const secondPanel = new ApiTestSession('other.xml', async msg => { second.push(msg); });
@@ -176,6 +203,21 @@ suite('API 테스트(Test 탭)', () => {
 			await reqSaved;
 			assert.deepStrictEqual(messages.filter(msg => msg.type === 'apiRequests').at(-1)?.requests, [saved]);
 			assert.strictEqual(second.some(msg => msg.type === 'apiRequests'), false, '저장 요청은 다른 화면에 전파하지 않음');
+			const login = { ...base, id: 'login', name: '로그인' };
+			const sharedSaved = new Promise<void>(resolve => { const at = second.length; const t = setInterval(() => { if (second.slice(at).some(m => m.type === 'apiShared')) { clearInterval(t); resolve(); } }, 5); });
+			firstPanel.handle({ type: 'apiSaveShared', requests: [login] });
+			await sharedSaved;
+			assert.deepStrictEqual(second.filter(msg => msg.type === 'apiShared').at(-1), { type: 'apiShared', requests: [login] }, '공용 요청은 모든 화면에 전파');
+			assert.ok([...vault.keys()].some(k => k.endsWith('.shared')), '공용 요청은 보안 저장소에 작업 공간 단위로 저장');
+			firstPanel.handle({ type: 'apiSaveEdits', edits: { sbm_a: { ...base, url: '/edited' } } });
+			const reloaded: ToWebview[] = [];
+			const again = new ApiTestSession('screen.xml', async msg => { reloaded.push(msg); });
+			try {
+				again.handle({ type: 'apiLoad' });
+				for (let i = 0; i < 100 && !reloaded.some(m => m.type === 'apiCookies'); i++) { await new Promise(r => setTimeout(r, 5)); }
+				const loaded = reloaded.find(m => m.type === 'apiEdits');
+				assert.deepStrictEqual(loaded?.type === 'apiEdits' && { ...loaded.edits }, { sbm_a: { ...base, url: '/edited' } }, '고친 Submission은 화면별로 다시 불러옴');
+			} finally { again.dispose(); }
 			const one: ApiCookie = { name: 'one', value: '1', domain: 'localhost', path: '/', hostOnly: true, secure: false, httpOnly: false };
 			const two = { ...one, name: 'two' };
 			firstPanel.handle({ type: 'apiSetCookies', add: [one] });
@@ -273,7 +315,7 @@ suite('API 테스트(Test 탭)', () => {
 			const cookies = { header: () => '', store: () => undefined };
 			const big = await executeRequest({ method: 'GET', url: `${origin}/big`, headers: [], missing: [] }, { insecure: false, timeoutMs: 3000, maxBytes: 1000, cookies });
 			assert.deepStrictEqual([big.body.length, big.size, big.truncated, big.binary], [1000, 5000, true, false]);
-			await assert.rejects(executeRequest({ method: 'GET', url: `${origin}/slow`, headers: [], missing: [] }, { insecure: false, timeoutMs: 1000, cookies }), /1000ms/);
+			await assert.rejects(executeRequest({ method: 'GET', url: `${origin}/slow`, headers: [], missing: [] }, { insecure: false, timeoutMs: 1000, cookies }), /타임아웃\(1초\)/);
 			const controller = new AbortController();
 			const entered = new Promise<void>(resolve => { observeRequest = resolve; });
 			const closed = new Promise<void>(resolve => { observeClose = resolve; });

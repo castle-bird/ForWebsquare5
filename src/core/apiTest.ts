@@ -1,4 +1,4 @@
-// Test 탭(API 테스트)의 공통 규칙: 요청 모양·{{변수}} 치환·쿠키 저장소·Submission 초안·DataMap/DataList 본문 생성·cURL 가져오기.
+// API 탭(API 테스트)의 공통 규칙: 요청 모양·{{변수}} 치환·쿠키 저장소·Submission 초안·DataMap/DataList 본문 생성·cURL 가져오기.
 // 실제 전송은 확장 호스트(vscode/apiTest.ts), 화면은 webview/ui/testPane.tsx. 여기는 VS Code·Node·웹뷰에 의존하지 않는다
 import { modelParts } from './data';
 import { parseDataRef } from './submission';
@@ -24,7 +24,6 @@ export interface ApiEnvironment { name: string; variables: ApiVariable[]; header
 export interface ApiConfig { environments: ApiEnvironment[]; active: string; timeoutMs: number }
 /** expires: 만료 시각(ms). 없으면 세션 쿠키. hostOnly: Domain 속성 없이 받아 그 호스트에만 보냄 */
 export interface ApiCookie { name: string; value: string; domain: string; path: string; hostOnly: boolean; secure: boolean; httpOnly: boolean; expires?: number }
-export interface ApiHistoryEntry { at: number; method: string; url: string; status?: number; request: ApiRequest }
 /** size: 받은 본문 바이트(압축 해제 후). truncated: MAX_BODY_BYTES를 넘어 앞부분만. binary: 글자가 아닌 본문이라 body가 비어 있음 */
 export interface ApiResponse {
 	status: number; statusText: string; url: string; headers: [string, string][]; setCookies: { header: string; url: string }[];
@@ -109,6 +108,20 @@ export function substitute(text: string, vars: ReadonlyMap<string, string>, miss
 const envVars = (env: ApiEnvironment | undefined) => new Map((env?.variables ?? []).filter(v => v.key).map(v => [v.key, v.value]));
 
 const CONTENT_TYPES: Partial<Record<BodyMode, string>> = { json: 'application/json', xml: 'application/xml', form: 'application/x-www-form-urlencoded', raw: 'text/plain' };
+
+/**
+ * 본문 형식을 바꾸면 Headers의 Content-Type도 맞춘다: 있으면 형식만 바꾸고(charset 등 뒤 매개변수는 유지), 없으면 추가, 없음이면 지운다.
+ * Raw는 사용자가 정한 형식(text/html 등)을 그대로 둔다
+ */
+export function withBodyMode(req: ApiRequest, bodyMode: BodyMode): Pick<ApiRequest, 'bodyMode' | 'headers'> {
+	const type = CONTENT_TYPES[bodyMode];
+	const at = req.headers.findIndex(h => h.key.trim().toLowerCase() === 'content-type');
+	if (!type) { return { bodyMode, headers: req.headers.filter((_, i) => i !== at) }; }
+	if (at < 0) { return { bodyMode, headers: [...req.headers, { key: 'Content-Type', value: type, enabled: true }] }; }
+	if (bodyMode === 'raw') { return { bodyMode, headers: req.headers }; }
+	const params = req.headers[at].value.replace(/^[^;]*/, '');
+	return { bodyMode, headers: req.headers.map((h, i) => i === at ? { ...h, value: type + params, enabled: true } : h) };
+}
 
 /** {{변수}}는 그대로 두고 나머지만 URL 인코딩 */
 const encodeKeep = (text: string) => text.split(/(\{\{[^}]*\}\})/).map((part, i) => i % 2 ? part : encodeURIComponent(part)).join('');
@@ -361,12 +374,32 @@ export function insertDataCollection(req: ApiRequest, item: DataCollectionItem, 
 }
 
 /** 화면의 xf:submission마다 요청 초안: URL = {{baseUrl}} + action, Content-Type = mediatype, 본문은 ref가 가리키는 DataMap key·DataList column으로 만든 견본 */
-export function submissionDrafts(root: XmlNode | undefined): SubmissionDraft[] {
+const escapeRegExp = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/**
+ * XML action이 비었을 때 Script에서 글자 그대로 넣은 action을 찾는다(개발팩·프로젝트에서 흔한 꼴만):
+ * `sbm_x.action = "/a.do"`, `$p.getSubmission("sbm_x").action = "/a.do"`, `{ id: "sbm_x", action: "/a.do" }`(순서 무관).
+ * 변수·문자열 이어 붙이기로 만든 주소는 알 수 없어 건너뛴다
+ */
+function scriptAction(script: string, id: string): string | undefined {
+	const name = escapeRegExp(id), str = String.raw`(["'])([^"'\n]+)\1\s*[;,}\n)]`;
+	const direct = new RegExp(String.raw`(?:(?<![\w$.])${name}|getSubmission\(\s*["']${name}["']\s*\))\.action\s*=\s*${str}`).exec(script);
+	if (direct) { return direct[2]; }
+	for (const block of script.match(/\{[^{}]*\}/g) ?? []) {
+		if (new RegExp(String.raw`\bid\s*:\s*["']${name}["']`).test(block)) {
+			const found = new RegExp(String.raw`\baction\s*:\s*${str}`).exec(block + '\n');
+			if (found) { return found[2]; }
+		}
+	}
+	return undefined;
+}
+
+export function submissionDrafts(root: XmlNode | undefined, script = ''): SubmissionDraft[] {
 	const { submissions } = modelParts(root);
 	const { baseNode, items: dcItems } = dataCollections(root);
 	const shapes = new Map(dcItems.map(item => [item.id, item]));
 	return submissions.filter(s => s.attrs.id).map(s => {
-		const action = (s.attrs.action ?? '').trim();
+		const action = (s.attrs.action ?? '').trim() || (scriptAction(script, s.attrs.id) ?? '').trim();
 		const method = (s.attrs.method || 'post').toUpperCase();
 		const mediatype = (s.attrs.mediatype ?? '').trim();
 		const ref = parseDataRef(s.attrs.ref ?? '');
@@ -642,10 +675,23 @@ export function prettyXml(text: string): string {
 
 const jsonFormatOptions = { insertSpaces: true, tabSize: 2 };
 
-/** 값의 원문을 유지하면서 JSON 공백만 정리한다. */
+/**
+ * 값의 원문을 유지하면서 JSON 공백만 정리한다.
+ * jsonc-parser의 applyEdits는 편집마다 문자열 전체를 다시 만들어 크기의 제곱으로 느리다(1MB 응답 80초+ → 웹뷰가 멈춰 VS Code 창 "응답 없음").
+ * format 편집은 겹치지 않으므로 한 번에 이어 붙인다
+ */
 export function prettyJson(text: string): string {
 	JSON.parse(text);
-	return applyEdits(text, format(text, undefined, jsonFormatOptions));
+	const edits = format(text, undefined, jsonFormatOptions).sort((a, b) => a.offset - b.offset);
+	const parts: string[] = [];
+	let at = 0;
+	for (const e of edits) {
+		if (e.offset < at) { continue; }
+		parts.push(text.slice(at, e.offset), e.content);
+		at = e.offset + e.length;
+	}
+	parts.push(text.slice(at));
+	return parts.join('');
 }
 
 /** 응답 본문 보기 좋게: JSON은 2칸 들여쓰기, XML은 태그 단위. 아니면 그대로 */

@@ -752,7 +752,7 @@ export default async function ({ page, pickProperty, clickTab }) {
 		await page.evaluate(() => {
 			const text = '<html xmlns:w2="http://www.inswave.com/websquare"><body><w2:checkbox id="c1" label="1월"/><w2:udc_upload id="u1"/><w2:udc_preview id="u2"/></body></html>';
 			const root = window.parseXml(text);
-			const frame = window.parseXml('<html xmlns="http://www.w3.org/1999/xhtml"><body><div id="udcInner" style="width:48px;height:20px"/></body></html>').children[0];
+			const frame = window.parseXml('<html xmlns="http://www.w3.org/1999/xhtml"><body><div id="udcInner" style="float:left;width:48px;height:20px"/></body></html>').children[0];
 			window.send({ type: 'document', version: 97, text, script: { text: '' }, udcs: ['udc_upload', 'udc_preview'],
 				frames: { [root.children[0].children[2].index]: { frame } } });
 		});
@@ -761,6 +761,7 @@ export default async function ({ page, pickProperty, clickTab }) {
 			const s = document.querySelector('.canvas-host').shadowRoot;
 			return ['#c1', '#u1'].map(id => !!s.querySelector(id)?.getClientRects().length);
 		}), [false, true], '캔버스: 모르는 태그는 없음, UDC는 표시');
+		assert.equal(await page.evaluate(() => document.querySelector('.canvas-host').shadowRoot.querySelector('#u2').getBoundingClientRect().height), 20, 'UDC 본문 최상위가 float여도 감싸는 요소 높이 유지');
 		await page.evaluate(() => document.querySelector('.canvas-host').shadowRoot.querySelector('#u1').dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true })));
 		await page.waitForFunction(() => [...document.querySelectorAll('.pane .tree-row .id')].some(e => e.textContent === 'u1'));
 		assert.ok(![...await page.$$eval('.pane .tree-row .id', es => es.map(e => e.textContent))].includes('c1'), 'Outline에도 모르는 태그 없음');

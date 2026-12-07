@@ -9,7 +9,7 @@ export default async function ({ page, modifiedKey, reset, checkIndentUnit, cont
 
 	const tabButton = name => page.evaluateHandle(name => window.tab(name), name);
 
-	assert.deepEqual(await tabNames(), ['Design', 'Info', 'Script', 'Source', 'Test', 'Controller', 'Service', 'ServiceImpl', 'Mapper', 'Mybatis']);
+	assert.deepEqual(await tabNames(), ['Design', 'Info', 'Script', 'Source', 'API', 'Controller', 'Service', 'ServiceImpl', 'Mapper', 'Mybatis']);
 	await page.evaluate(() => ['controller', 'service', 'mapper', 'mybatis'].forEach(kind => window.send({ type: 'linked', kind })));
 	await clickTab('Controller');
 	await page.waitForSelector('.tab-body:not([hidden]) .link-picker input');
@@ -556,14 +556,14 @@ export default async function ({ page, modifiedKey, reset, checkIndentUnit, cont
 	};
 	await dragTab('Mybatis', 'Controller', false);
 	await page.waitForFunction(() => document.querySelector('.tab-scroll-track button[role="tab"]')?.textContent === 'Mybatis');
-	assert.deepEqual(await tabNames(), ['Design', 'Info', 'Script', 'Source', 'Test', 'Mybatis', 'Controller', 'Service', 'ServiceImpl', 'Mapper']);
+	assert.deepEqual(await tabNames(), ['Design', 'Info', 'Script', 'Source', 'API', 'Mybatis', 'Controller', 'Service', 'ServiceImpl', 'Mapper']);
 	assert.deepEqual((await lastSent('setTabOrder')).order, await tabNames());
 	await dragTab('Design', 'Source', true);
-	assert.deepEqual(await tabNames(), ['Info', 'Script', 'Source', 'Design', 'Test', 'Mybatis', 'Controller', 'Service', 'ServiceImpl', 'Mapper']);
+	assert.deepEqual(await tabNames(), ['Info', 'Script', 'Source', 'Design', 'API', 'Mybatis', 'Controller', 'Service', 'ServiceImpl', 'Mapper']);
 	// 기존 저장값에 두 영역이 섞여 있어도 각 영역 안의 순서를 복원한다.
 	await page.evaluate(() => window.send({ type: 'tabOrder', order: ['Script', 'Mybatis', 'Design', 'Info', 'Source', 'Controller', 'Service', 'ServiceImpl', 'Mapper'] }));
 	await page.waitForFunction(() => document.querySelector('.canvas-frame .tab-bar button[role="tab"]')?.textContent === 'Script');
-	assert.deepEqual(await tabNames(), ['Script', 'Design', 'Info', 'Source', 'Test', 'Mybatis', 'Controller', 'Service', 'ServiceImpl', 'Mapper']);
+	assert.deepEqual(await tabNames(), ['Script', 'Design', 'Info', 'Source', 'API', 'Mybatis', 'Controller', 'Service', 'ServiceImpl', 'Mapper']);
 	await page.evaluate(() => window.send({ type: 'tabOrder', order: ['Design', 'Script', 'Source', 'Controller', 'Service', 'ServiceImpl', 'Mapper', 'Mybatis'] }));
 	await page.waitForFunction(() => document.querySelector('.canvas-frame .tab-bar button[role="tab"]')?.textContent === 'Design');
 	await page.setViewport(viewport);

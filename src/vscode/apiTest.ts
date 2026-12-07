@@ -1,5 +1,5 @@
-// Test 탭(API 테스트)의 확장 쪽: 웹뷰는 CSP·CORS 때문에 직접 보내지 못해 여기서 node:http(s)로 보내고 결과를 돌려준다.
-// 환경 변수·Cookie Jar는 작업 공간 전체가 공유하고, 저장된 요청(SecretStorage)·최근 기록(메모리)은 화면 XML별로 유지한다.
+// API 탭(API 테스트)의 확장 쪽: 웹뷰는 CSP·CORS 때문에 직접 보내지 못해 여기서 node:http(s)로 보내고 결과를 돌려준다.
+// 환경 변수·Cookie Jar·공용 요청(로그인 등)은 작업 공간 전체가 공유하고, 화면 요청·Submission 수정 내용(SecretStorage)은 화면 XML별로 유지한다.
 // 화면 XML·Git 추적 파일에는 아무것도 쓰지 않는다. VS Code API는 타입만 써서 단위 테스트에서 바로 부를 수 있다
 import * as http from 'node:http';
 import * as https from 'node:https';
@@ -9,23 +9,21 @@ import type { Readable } from 'node:stream';
 import type * as vscode from 'vscode';
 import {
 	MAX_BODY_BYTES, activeEnv, cookieHeader, readConfig, readCookies, readRequest, readRequests, resolveRequest, storeCookies, updateCookies,
-	type ApiConfig, type ApiCookie, type ApiHistoryEntry, type ApiRequest, type ApiResponse, type ResolvedRequest, type SavedRequest,
+	type ApiConfig, type ApiCookie, type ApiRequest, type ApiResponse, type ResolvedRequest, type SavedRequest,
 } from '../core/apiTest';
 import { errorMessage } from '../core/errors';
 import type { ToExtension, ToWebview } from '../core/protocol';
 
-export type ApiTestMessage = Extract<ToExtension, { type: 'apiLoad' | 'apiSend' | 'apiCancel' | 'apiSaveConfig' | 'apiSaveRequests' | 'apiSetCookies' | 'apiClearHistory' }>;
+export type ApiTestMessage = Extract<ToExtension, { type: 'apiLoad' | 'apiSend' | 'apiCancel' | 'apiSaveConfig' | 'apiSaveRequests' | 'apiSaveShared' | 'apiSaveEdits' | 'apiSetCookies' }>;
 
 const CONFIG_KEY = 'for-websquare5.apiTest.config';
 /** 이 작업 공간의 비밀 값 저장 키(SecretStorage는 작업 공간 구분이 없어 작업 공간마다 임의 id) */
 const SECRET_ID_KEY = 'for-websquare5.apiTest.secretId';
 const MAX_REDIRECTS = 10;
-const MAX_HISTORY = 50;
 
 let store: { workspace: vscode.Memento; secrets: vscode.SecretStorage } | undefined;
 const sessions = new Set<ApiTestSession>();
 let jar: ApiCookie[] = [];
-const histories = new Map<string, ApiHistoryEntry[]>();
 let secretId: Promise<string> | undefined;
 let saving: Promise<unknown> = Promise.resolve();
 
@@ -92,13 +90,46 @@ async function loadScreenRequests(screen: string): Promise<SavedRequest[]> {
 	return saved === undefined ? [] : readRequests(JSON.parse(saved));
 }
 
+async function loadShared(): Promise<SavedRequest[]> {
+	if (!store) { return []; }
+	const saved = await store.secrets.get(`${await secretKey()}.shared`);
+	return saved === undefined ? [] : readRequests(JSON.parse(saved));
+}
+
+async function saveShared(requests: SavedRequest[]): Promise<void> {
+	if (!store) { return; }
+	const key = `${await secretKey()}.shared`;
+	if (requests.length) { await store.secrets.store(key, JSON.stringify(requests)); } else { await store.secrets.delete(key); }
+}
+
+async function loadEdits(screen: string): Promise<Record<string, ApiRequest>> {
+	if (!store) { return {}; }
+	const saved = await store.secrets.get(`${await screenKey(screen)}.edits`);
+	return saved === undefined ? {} : readEdits(JSON.parse(saved));
+}
+
+async function saveEdits(screen: string, edits: Record<string, ApiRequest>): Promise<void> {
+	if (!store) { return; }
+	const key = `${await screenKey(screen)}.edits`;
+	if (Object.keys(edits).length) { await store.secrets.store(key, JSON.stringify(edits)); } else { await store.secrets.delete(key); }
+}
+
+/** 저장 값은 사람이 고쳤거나 옛 모양일 수 있다 */
+function readEdits(v: unknown): Record<string, ApiRequest> {
+	const out: Record<string, ApiRequest> = Object.create(null);
+	if (v && typeof v === 'object' && !Array.isArray(v)) {
+		for (const [id, r] of Object.entries(v)) { if (id) { out[id] = readRequest(r); } }
+	}
+	return out;
+}
+
 async function saveScreenRequests(screen: string, requests: SavedRequest[]): Promise<void> {
 	if (!store) { return; }
 	const key = await screenKey(screen);
 	if (requests.length) { await store.secrets.store(key, JSON.stringify(requests)); } else { await store.secrets.delete(key); }
 }
 
-/** 화면(웹뷰 패널) 하나의 Test 탭 메시지 처리. ScreenSession이 만들고 버린다 */
+/** 화면(웹뷰 패널) 하나의 API 탭 메시지 처리. ScreenSession이 만들고 버린다 */
 export class ApiTestSession {
 	private readonly running = new Map<number, AbortController>();
 	private disposed = false;
@@ -125,10 +156,19 @@ export class ApiTestSession {
 				void queued(() => saveScreenRequests(this.screen, requests)).then(() => onScreen(this.screen, { type: 'apiRequests', requests }), e => this.fail('요청 저장', e));
 				return true;
 			}
+			case 'apiSaveShared': {
+				const requests = readRequests(msg.requests);
+				void queued(() => saveShared(requests)).then(() => everyone({ type: 'apiShared', requests }), e => this.fail('공용 요청 저장', e));
+				return true;
+			}
+			case 'apiSaveEdits': {
+				const edits = readEdits(msg.edits);
+				void queued(() => saveEdits(this.screen, edits)).catch(e => this.fail('Submission 수정 내용 저장', e));
+				return true;
+			}
 			case 'apiSetCookies':
 				setJar(msg.clear === true ? [] : updateCookies(jar, readCookies(msg.add), readCookies(msg.remove), Date.now()));
 				return true;
-			case 'apiClearHistory': histories.delete(this.screen); onScreen(this.screen, { type: 'apiHistory', history: [] }); return true;
 			default: return false;
 		}
 	}
@@ -138,12 +178,13 @@ export class ApiTestSession {
 	}
 
 	private async load() {
-		const [config, requests] = await queued(async () => [await loadConfig(), await loadScreenRequests(this.screen)] as const);
+		const [config, requests, shared, edits] = await queued(async () => [await loadConfig(), await loadScreenRequests(this.screen), await loadShared(), await loadEdits(this.screen)] as const);
 		if (this.disposed) { return; }
 		await this.post({ type: 'apiConfig', config });
 		await this.post({ type: 'apiRequests', requests });
+		await this.post({ type: 'apiShared', requests: shared });
+		await this.post({ type: 'apiEdits', edits });
 		await this.post({ type: 'apiCookies', cookies: jar });
-		await this.post({ type: 'apiHistory', history: histories.get(this.screen) ?? [] });
 	}
 
 	private async send(id: number, request: ApiRequest) {
@@ -160,11 +201,9 @@ export class ApiTestSession {
 				cookies: { header: (url, explicit) => cookieHeader(jar, url, Date.now(), explicit), store: (setCookies, url) => setJar(storeCookies(jar, setCookies, url, Date.now())) },
 			});
 			if (this.disposed) { return; }
-			addHistory(this.screen, { at: Date.now(), method: resolved.method, url: request.url, status: response.status, request });
 			await this.post({ type: 'apiResponse', id, response });
 		} catch (e) {
 			if (this.disposed) { return; }
-			if (!controller.signal.aborted) { addHistory(this.screen, { at: Date.now(), method: resolved?.method ?? request.method, url: request.url, request }); }
 			await this.post({ type: 'apiResponse', id, error: errorMessage(e) });
 		} finally {
 			this.running.delete(id);
@@ -185,12 +224,6 @@ function setJar(next: ApiCookie[]) {
 	everyone({ type: 'apiCookies', cookies: jar });
 }
 
-function addHistory(screen: string, entry: ApiHistoryEntry) {
-	const next = [entry, ...(histories.get(screen) ?? [])].slice(0, MAX_HISTORY);
-	histories.set(screen, next);
-	onScreen(screen, { type: 'apiHistory', history: next });
-}
-
 interface SendOptions {
 	insecure: boolean;
 	timeoutMs: number;
@@ -209,7 +242,7 @@ const BODY_HEADERS = /^(content-(encoding|language|length|location|type)|transfe
 export async function executeRequest(req: ResolvedRequest, options: SendOptions): Promise<ApiResponse> {
 	const started = performance.now();
 	const abort = new AbortController();
-	const timer = setTimeout(() => abort.abort(new Error(`응답이 ${options.timeoutMs}ms 안에 오지 않아 중단했습니다.`)), options.timeoutMs);
+	const timer = setTimeout(() => abort.abort(new Error(`응답이 타임아웃(${options.timeoutMs / 1000}초) 안에 오지 않아 중단했습니다.`)), options.timeoutMs);
 	const cancel = () => abort.abort(new Error('요청을 취소했습니다.'));
 	options.signal?.addEventListener('abort', cancel);
 	if (options.signal?.aborted) { cancel(); }

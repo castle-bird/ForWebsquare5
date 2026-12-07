@@ -2,17 +2,18 @@ import { useEffect } from 'react';
 import { lastPressedIn } from './keys';
 import { useEditorStore } from './store';
 
+// 캔버스에 그린 컴포넌트 안의 input·select(미리보기 모양)는 클릭하면 포커스를 가져가지만 실제 입력칸이 아니다 → 제외.
+// 이걸 입력칸으로 보면 input류 컴포넌트를 고른 뒤 Delete·복붙이 간헐적으로 안 먹는다
+export const inEditable = (e: Event) => {
+	const el = e.composedPath()[0] as HTMLElement;
+	// 팝업 안에 포커스가 있으면 이벤트가 body로 와도(VS Code 복사·붙여넣기는 글자 선택이 없으면 body로 보낸다) 팝업 것
+	// ERD 탭(사용 테이블 그림)이 보이면 Design 단축키는 쉰다: 그림의 Delete·복붙은 그림 것(포커스가 body여도). 숨은 ERD는 상관없음
+	return !!el.closest?.('input, textarea, select, dialog, [contenteditable], .code-editor, .used-tables') && !el.closest('[data-wse]') || !!document.activeElement?.closest('dialog')
+		|| !!document.querySelector('.used-tables')?.getClientRects().length;
+};
+
 export function useComponentShortcuts() {
 	useEffect(() => {
-		// 캔버스에 그린 컴포넌트 안의 input·select(미리보기 모양)는 클릭하면 포커스를 가져가지만 실제 입력칸이 아니다 → 제외.
-		// 이걸 입력칸으로 보면 input류 컴포넌트를 고른 뒤 Delete·복붙이 간헐적으로 안 먹는다
-		const inEditable = (e: Event) => {
-			const el = e.composedPath()[0] as HTMLElement;
-			// 팝업 안에 포커스가 있으면 이벤트가 body로 와도(VS Code 복사·붙여넣기는 글자 선택이 없으면 body로 보낸다) 팝업 것
-			// ERD 탭(사용 테이블 그림)이 보이면 Design 단축키는 쉰다: 그림의 Delete·복붙은 그림 것(포커스가 body여도). 숨은 ERD는 상관없음
-			return !!el.closest?.('input, textarea, select, dialog, [contenteditable], .code-editor, .used-tables') && !el.closest('[data-wse]') || !!document.activeElement?.closest('dialog')
-				|| !!document.querySelector('.used-tables')?.getClientRects().length;
-		};
 		const onClip = (e: ClipboardEvent) => {
 			if (inEditable(e) || String(window.getSelection() ?? '')) {
 				return;

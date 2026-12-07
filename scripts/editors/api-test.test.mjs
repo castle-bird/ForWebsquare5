@@ -1,21 +1,22 @@
 import assert from 'node:assert/strict';
 
-// Test 탭(API 테스트): Submission 초안·DataMap/DataList 본문 가져오기·저장된 요청·전송·응답·변수 저장·쿠키·cURL 가져오기·탭 상태 유지
+// API 탭(API 테스트): Submission 초안(Script action 포함)·DataMap/DataList 본문 가져오기·화면/공용 저장·공용 바로 보내기·전송·응답·변수 저장·쿠키·cURL 가져오기·탭 상태 유지
 export default async function ({ page, clickTab, lastSent }) {
 	const text = `<html xmlns="http://www.w3.org/1999/xhtml" xmlns:w2="http://www.inswave.com/websquare" xmlns:xf="http://www.w3.org/2002/xforms"><head><xf:model><w2:dataCollection>
 		<w2:dataMap id="dma_search"><w2:keyInfo><w2:key id="keyword" name="k" dataType="text"/></w2:keyInfo></w2:dataMap>
 		<w2:dataList id="dlt_list"><w2:columnInfo><w2:column id="col1" name="c" dataType="text"/></w2:columnInfo></w2:dataList>
-	</w2:dataCollection><xf:submission id="sbm_search" ref='data:json,["dma_search","dlt_list"]' action="/api/search.do" method="post" mediatype="application/json"/></xf:model></head><body/></html>`;
-	await page.evaluate(text => window.send({ type: 'document', version: 2, text, script: { text: '' } }), text);
+	</w2:dataCollection><xf:submission id="sbm_search" ref='data:json,["dma_search","dlt_list"]' action="/api/search.do" method="post" mediatype="application/json"/><xf:submission id="sbm_save" ref="data:json,dma_search" action=""/></xf:model></head><body/></html>`;
+	await page.evaluate(text => window.send({ type: 'document', version: 2, text, script: { text: 'sbm_save.action = "/api/save.do";' } }), text);
 	await page.evaluate(() => { window.sent.length = 0; });
-	await clickTab('Test');
-	await page.waitForFunction(() => window.sent.some(m => m.type === 'apiLoad'), { timeout: 5000 }).catch(() => assert.fail('Test 탭을 열면 apiLoad'));
+	await clickTab('API');
+	await page.waitForFunction(() => window.sent.some(m => m.type === 'apiLoad'), { timeout: 5000 }).catch(() => assert.fail('API 탭을 열면 apiLoad'));
 	const config = { environments: [{ name: 'local', variables: [{ key: 'baseUrl', value: 'http://localhost:8080' }], headers: [] }], active: 'local', timeoutMs: 30000 };
 	await page.evaluate(config => {
 		window.send({ type: 'apiConfig', config });
 		window.send({ type: 'apiRequests', requests: [] });
+		window.send({ type: 'apiShared', requests: [] });
+		window.send({ type: 'apiEdits', edits: {} });
 		window.send({ type: 'apiCookies', cookies: [] });
-		window.send({ type: 'apiHistory', history: [] });
 	}, config);
 	const url = () => page.$eval('.api-test-url', i => i.value);
 	const fill = (selector, value) => page.$eval(selector, (el, value) => {
@@ -25,12 +26,22 @@ export default async function ({ page, clickTab, lastSent }) {
 	}, value);
 	const clickText = (selector, text) => page.$$eval(selector, (els, text) => els.find(e => e.textContent.includes(text)).click(), text);
 
-	// 툴바 정리 확인(.http·SSL 체크박스 없음, 환경 변수·쿠키·cURL 가져오기만)
-	const toolTexts = await page.$$eval('.api-test-toolbar .api-test-tool', bs => bs.map(b => b.textContent.trim()));
-	assert.deepEqual(toolTexts, ['환경 변수', '쿠키0', 'cURL 가져오기']);
-	assert.equal(await page.$('.api-test-toolbar input[type="checkbox"]'), null, '툴바에 SSL 체크박스 없음');
-	const sideHeads = await page.$$eval('.api-test-side-title', hs => hs.map(h => h.firstChild.textContent.trim()));
-	assert.deepEqual(sideHeads, ['화면 Submission', '저장된 요청', '최근 기록'], '좌측 목록은 3개 섹션만');
+	// 왼쪽 목록은 화면 API·공용 API 두 묶음(최근 기록 없음). action이 빈 Submission은 Script의 action으로
+	const sideHeads = await page.$$eval('.api-side-head > span:first-child', hs => hs.map(h => h.textContent.trim()));
+	assert.deepEqual(sideHeads, ['화면 API', '공용 API']);
+	assert.deepEqual(await page.$$eval('.api-item-sub', ss => ss.map(s => s.textContent)), ['/api/search.do', '/api/save.do']);
+	// 처음 열면 첫 Submission을 연다(저장 못 하는 빈 요청 없음)
+	await page.waitForFunction(() => document.querySelector('.api-item.active')?.textContent.includes('sbm_search'));
+	assert.equal(await url(), '{{baseUrl}}/api/search.do');
+	// + 는 그 목록 끝에 바로 추가하고 열어 이름부터 정한다(기본 [GET] 요청1). Enter면 주소 칸으로
+	await page.click('button[aria-label="화면 API 추가"]');
+	const added = await lastSent('apiSaveRequests');
+	assert.deepEqual(added.requests.map(r => [r.name, r.url]), [['[GET] 요청1', '{{baseUrl}}/']]);
+	await page.waitForSelector('.api-card-rename');
+	assert.equal(await page.evaluate(() => document.activeElement?.className), 'api-card-rename', '추가하면 이름 칸에 포커스');
+	await page.keyboard.press('Enter');
+	await page.waitForFunction(() => document.activeElement?.classList.contains('api-test-url'));
+	assert.equal(await page.$eval('.api-test-tablist button.active', b => b.textContent), 'Params', '본문 없는 요청은 Params부터');
 
 	// 새 요청 Body에서 DataMap·DataList 가져오기 + JSON/XML 문법 색·들여쓰기 안내선·Tab 키 들여쓰기
 	const reqBody = () => page.evaluate(() => window.testTools.EditorView.findFromDOM(document.querySelector('.api-test-request .api-test-editor .cm-content')).state.doc.toString());
@@ -93,28 +104,32 @@ export default async function ({ page, clickTab, lastSent }) {
 		view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: '{"dma_search":{"keyword":""}}' } });
 	});
 
-	// 요청 저장 → 기본 이름([GET] 요청1) + 제목 더블클릭으로 이름 변경
-	await page.click('.api-test-save');
-	const savedReq = await lastSent('apiSaveRequests');
-	assert.equal(savedReq.requests.length, 1, '화면별 저장된 요청 목록에 추가');
-	assert.equal(savedReq.requests[0].name, '[GET] 요청1', '기본 이름 [METHOD] 요청N');
-	await page.click('.api-test-name.editable', { count: 2 });
-	await page.waitForSelector('.api-test-title-rename');
-	await fill('.api-test-title-rename', '목록 조회 테스트');
+	// 목록 요청은 고치면 자동 저장 + 제목 더블클릭으로 이름 변경
+	await page.waitForFunction(() => window.sent.findLast(m => m.type === 'apiSaveRequests')?.requests[0]?.body === '{"dma_search":{"keyword":""}}', { timeout: 3000 })
+		.catch(() => assert.fail('목록 요청은 고치면 자동 저장'));
+	await page.click('.api-card-title.editable', { count: 2 });
+	await page.waitForSelector('.api-card-rename');
+	await fill('.api-card-rename', '목록 조회 테스트');
 	await page.keyboard.press('Enter');
 	assert.equal((await lastSent('apiSaveRequests')).requests[0].name, '목록 조회 테스트', '제목 더블클릭으로 이름 변경');
 
 	// Submission → 요청 초안
-	await page.waitForSelector('.api-test-item');
-	await clickText('.api-test-item', 'sbm_search');
+	await clickText('.api-item-main', 'sbm_save');
+	assert.equal(await url(), '{{baseUrl}}/api/save.do', 'Script에서 넣은 action으로 URL 채움');
+	await new Promise(r => setTimeout(r, 600));
+	assert.equal(await lastSent('apiSaveEdits'), undefined, '열기만 한 Submission은 고친 것으로 저장하지 않음');
+	await clickText('.api-item-main', 'sbm_search');
 	assert.equal(await url(), '{{baseUrl}}/api/search.do');
-	assert.equal(await page.$eval('.api-test-method', s => s.value), 'POST');
+	assert.equal(await page.$eval('.api-bar-method', s => s.value), 'POST');
 	assert.deepEqual(JSON.parse(await reqBody()), { dma_search: { keyword: '' }, dlt_list: [{ col1: '' }] });
 	assert.equal(await page.$('.api-test-warn'), null, '정의된 변수만 쓰면 경고 없음');
 
-	// 전송 → apiSend, 응답 표시
-	await page.click('.api-test-send');
+	// 전송 → apiSend, 응답 표시. 본문 편집 중에는 Ctrl+Enter(빈 줄을 넣지 않음)
+	const bodyBefore = await reqBody();
+	await page.evaluate(() => window.testTools.EditorView.findFromDOM(document.querySelector('.api-test-request .api-test-editor .cm-content')).focus());
+	await page.keyboard.down('Control'); await page.keyboard.press('Enter'); await page.keyboard.up('Control');
 	const sent = await lastSent('apiSend');
+	assert.equal(await reqBody(), bodyBefore, 'Ctrl+Enter는 본문을 바꾸지 않음');
 	assert.deepEqual([sent.request.method, sent.request.url, sent.request.bodyMode], ['POST', '{{baseUrl}}/api/search.do', 'json']);
 	await page.waitForSelector('.api-test-cancel');
 	await page.evaluate(id => window.send({ type: 'apiResponse', id, response: {
@@ -152,16 +167,18 @@ export default async function ({ page, clickTab, lastSent }) {
 
 	// 다른 탭에 다녀와도 요청·응답 유지
 	await clickTab('Design');
-	await clickTab('Test');
+	await clickTab('API');
 	assert.equal(await url(), '{{baseUrl}}/api/search.do');
 	assert.ok(await page.$('.api-test-status.s2xx'), '응답 유지');
 
 	// 없는 변수 경고 및 키보드 탭 탐색
 	await fill('.api-test-url', '{{baseUrl}}/x?q={{nope}}');
+	await page.waitForFunction(() => window.sent.findLast(m => m.type === 'apiSaveEdits')?.edits.sbm_search?.url === '{{baseUrl}}/x?q={{nope}}', { timeout: 3000 })
+		.catch(() => assert.fail('고친 Submission은 자동 저장'));
 	assert.match(await page.$eval('.api-test-warn', e => e.textContent), /\{\{nope\}\}/);
 	assert.equal(await page.$eval('.api-test-send', b => b.disabled), true, '정의되지 않은 변수가 있으면 전송 차단');
-	await page.focus('#api-test-request-tabs-Body');
-	await page.keyboard.press('Home');
+	await page.focus('#api-test-request-tabs-Headers');
+	await page.keyboard.press('ArrowLeft');
 	assert.equal(await page.evaluate(() => document.activeElement.id), 'api-test-request-tabs-Params');
 	assert.deepEqual(await page.$$eval('.api-test-kv-row input', is => is.map(i => i.value)), ['q', '{{nope}}'], 'Params는 URL 쿼리');
 	await fill('.api-test-kv-row input[aria-label="값"]', '{{X_Token}} & 검색');
@@ -183,20 +200,52 @@ export default async function ({ page, clickTab, lastSent }) {
 		{ name: 'theme', value: 'dark', domain: 'localhost', path: '/', hostOnly: true, secure: false, httpOnly: false },
 	] }));
 	await page.waitForFunction(() => document.querySelector('.api-test-badge')?.textContent === '2');
-	await clickText('.api-test-tool', '쿠키');
+	await page.click('.api-foot-btn[aria-label="쿠키"]');
 	await page.click('.api-test-jar button[aria-label="theme 삭제"]');
 	assert.deepEqual((await lastSent('apiSetCookies')).remove.map(c => c.name), ['theme']);
 	await page.click('.api-test-pop-head button[aria-label="닫기"]');
 
 	// cURL 가져오기(-k 옵션은 요청 배지로 표시, 환경 미변경)
 	const configSavesBefore = await page.evaluate(() => window.sent.filter(m => m.type === 'apiSaveConfig').length);
-	await clickText('.api-test-tool', 'cURL 가져오기');
+	await page.click('button[aria-label="cURL 가져오기"]');
 	await fill('.api-test-pop textarea', "curl 'https://localhost:8080/login.do' -H 'content-type: application/json' --data-raw '{\"id\":\"u\"}' -k");
 	await clickText('.api-test-pop-foot button', '가져오기');
 	await page.waitForFunction(() => !document.querySelector('.api-test-pop'));
 	assert.equal(await url(), 'https://localhost:8080/login.do');
-	assert.equal(await page.$eval('.api-test-method', s => s.value), 'POST');
-	assert.match(await page.$eval('.api-test-chip.warn', e => e.textContent), /SSL 검증 꺼짐/);
+	assert.deepEqual((await lastSent('apiSaveRequests')).requests.map(r => r.name), ['목록 조회 테스트', 'POST /login.do'], 'cURL은 화면 API에 추가');
+	assert.equal(await page.$eval('.api-bar-method', s => s.value), 'POST');
+	assert.match(await page.$eval('.api-chip.warn', e => e.textContent), /SSL 검증 꺼짐/);
 	assert.equal(await page.evaluate(() => window.sent.filter(m => m.type === 'apiSaveConfig').length), configSavesBefore, 'cURL -k는 환경을 바꾸지 않음');
-	console.log('Test 탭: Submission·DataMap/DataList 본문 가져오기·저장된 요청·전송·응답·변수·쿠키·cURL passed');
+
+	// 공용 API + → 모든 화면 목록, ▶ 바로 보내기(열지 않고 전송, 결과는 알림·버튼 색)
+	await page.click('button[aria-label="공용 API 추가"]');
+	await page.keyboard.press('Enter');
+	await fill('.api-test-url', 'https://localhost:8080/login.do');
+	await page.waitForFunction(() => window.sent.findLast(m => m.type === 'apiSaveShared')?.requests[0]?.url === 'https://localhost:8080/login.do', { timeout: 3000 });
+	const shared = (await lastSent('apiSaveShared')).requests;
+	assert.equal(shared.length, 1);
+	await page.evaluate(requests => window.send({ type: 'apiShared', requests }), shared);
+	await page.evaluate(() => { window.sent.length = 0; });
+	await page.click('.api-side-section:nth-child(2) .api-item-run');
+	const quick = await lastSent('apiSend');
+	assert.equal(quick.request.url, 'https://localhost:8080/login.do');
+	await page.evaluate(id => window.send({ type: 'apiResponse', id, response: {
+		status: 200, statusText: 'OK', url: 'https://localhost:8080/login.do', headers: [], setCookies: [{ header: 'JSESSIONID=s2; Path=/', url: 'https://localhost:8080/login.do' }],
+		body: '', size: 0, truncated: false, binary: false, timeMs: 3, redirects: 0,
+	} }), quick.id);
+	await page.waitForSelector('.api-item-run.s2xx');
+	// 화면 API ▶: 열고 바로 보내기(응답은 카드에)
+	await page.evaluate(() => { window.sent.length = 0; });
+	await page.$$eval('.api-item', (items) => items.find(i => i.textContent.includes('sbm_save')).querySelector('.api-item-run').click());
+	assert.equal((await lastSent('apiSend')).request.url, '{{baseUrl}}/api/save.do');
+	assert.equal(await url(), '{{baseUrl}}/api/save.do', '▶한 요청을 연다');
+	await page.waitForSelector('.api-test-cancel');
+	// 고친 Submission만 초기화 버튼: 누르면 XML 초안으로, 저장된 수정 내용도 지움
+	await clickText('.api-item-main', 'sbm_search');
+	assert.notEqual(await url(), '{{baseUrl}}/api/search.do');
+	await clickText('.api-chip', '초기화');
+	assert.equal(await url(), '{{baseUrl}}/api/search.do');
+	assert.equal(await page.$$eval('.api-chip', cs => cs.some(c => c.textContent.includes('초기화'))), false);
+	await page.waitForFunction(() => !('sbm_search' in (window.sent.findLast(m => m.type === 'apiSaveEdits')?.edits ?? { sbm_search: 1 })), { timeout: 3000 });
+	console.log('API 탭: Submission(Script action)·DataMap/DataList 본문·화면/공용 저장·바로 보내기·전송·응답·변수·쿠키·cURL passed');
 }

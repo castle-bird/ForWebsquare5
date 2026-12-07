@@ -23,6 +23,8 @@
 .wse-page .w2group { outline: 1px dashed rgba(0, 0, 0, .12); outline-offset: -1px; }
 
 .wse-page tr.w2group { outline: none; }
+/* 엔진엔 UDC 감싸는 요소가 없음: body 최상위가 float여도 감싸는 div가 높이를 갖게 함. 명시도 0이라 화면 CSS의 display가 이김 */
+:where([data-wse-frame="udc"]) { display: flow-root; }
 .wse-unknown, .wse-todo { border: 1px dashed #999; min-height: 20px; padding: 2px; box-sizing: border-box; }
 .wse-unknown::before, .wse-todo::before { content: attr(data-tag); font: 11px monospace; color: #888; }
 .wse-overlay { position: absolute; inset: 0; z-index: 1; overflow: hidden; pointer-events: none; }

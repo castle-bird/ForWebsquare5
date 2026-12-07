@@ -1,12 +1,12 @@
-// Test 탭: Postman 스타일 API 테스트. 화면 Submission·DataMap·DataList로 요청을 만들고, 전송은 확장 호스트가 한다(vscode/apiTest.ts).
-// 처음 열 때 불러오고(main.tsx React.lazy) 다른 탭에 다녀와도 작성 중인 요청·응답이 남는다(keepMounted)
+// API 탭: 화면 Submission을 바로 보내 보는 API 테스트. 왼쪽 얇은 목록(화면 API·공용), 오른쪽 요청·응답 카드.
+// 전송은 확장 호스트가 한다(vscode/apiTest.ts). 처음 열 때 불러오고(main.tsx React.lazy) 다른 탭에 다녀와도 작성 중인 요청·응답이 남는다(keepMounted)
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Group, Panel, Separator, usePanelRef } from 'react-resizable-panels';
 import { clsx } from 'clsx';
 import {
 	API_METHODS, BODY_MODES, MAX_BODY_BYTES, activeEnv, dataCollections, emptyRequest, formatBytes, insertDataCollection, isTlsCertError,
-	matchCookies, parseCookieString, parseCurl, parseSetCookie, prettyBody, prettyJson, prettyXml, queryParams, readCookies, resolveRequest, submissionDrafts, withParams,
-	type ApiConfig, type ApiCookie, type ApiEnvironment, type ApiHistoryEntry, type ApiRequest, type ApiResponse, type BodyMode, type DataCollectionItem, type KeyValue, type SavedRequest,
+	matchCookies, parseCookieString, parseCurl, parseSetCookie, prettyBody, prettyJson, prettyXml, queryParams, readCookies, resolveRequest, submissionDrafts, withBodyMode, withParams,
+	type ApiConfig, type ApiCookie, type ApiEnvironment, type ApiRequest, type ApiResponse, type BodyMode, type DataCollectionItem, type KeyValue, type SavedRequest,
 } from '../../core/apiTest';
 import { errorMessage } from '../../core/errors';
 import type { ToWebview } from '../../core/protocol';
@@ -16,23 +16,24 @@ import { Segmented } from './segmented';
 import { EmptyState } from './emptyState';
 import { ApiCodeEditor, type ApiCodeLang } from './apiCodeEditor';
 
-/** 지금 편집 중인 요청의 출처 */
-interface Source { kind: 'new' | 'submission' | 'saved' | 'history'; id?: string; name: string }
-const SOURCE_LABEL: Record<Source['kind'], string> = { new: '새 요청', submission: 'Submission', saved: '저장된 요청', history: '최근 기록' };
+/** 지금 편집 중인 요청의 출처. saved: 화면 API(이 화면에 저장), shared: 공용 API(모든 화면) */
+interface Source { kind: 'new' | 'submission' | 'saved' | 'shared'; id?: string; name: string }
+type Scope = 'saved' | 'shared';
+const SOURCE_LABEL: Record<Source['kind'], string> = { new: '새 요청', submission: 'Submission', saved: '화면 API', shared: '공용 API' };
 const BODY_LABELS: Record<BodyMode, string> = { none: '없음', json: 'JSON', xml: 'XML', form: 'Form', raw: 'Raw' };
 const BODY_OPTIONS = BODY_MODES.map(m => BODY_LABELS[m]);
 const modeFromLabel = (label: string): BodyMode => BODY_MODES.find(m => BODY_LABELS[m] === label) ?? 'none';
 
 const toast = (message: string) => useEditorStore.setState({ toast: { message, key: Date.now() } });
 const newId = () => `r${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
-/** 저장된 요청 기본 이름: [GET] 요청1, [POST] 요청2 … */
+/** 저장 기본 이름: Submission은 그 id, 아니면 [GET] 요청1, [POST] 요청2 … */
 const nextSavedName = (method: string, existing: readonly SavedRequest[]) => {
 	let n = 1;
 	while (existing.some(r => new RegExp(`^\\[[^\\]]+\\]\\s*요청${n}$`).test(r.name))) { n++; }
 	return `[${method}] 요청${n}`;
 };
-/** 기록 표시용 이름: 메서드 + 경로({{baseUrl}}·쿼리 제외) */
-const defaultName = (r: ApiRequest) => `${r.method} ${r.url.replace(/^\{\{[^}]*\}\}/, '').replace(/^[a-z][\w+.-]*:\/\/[^/]*/i, '').split('?')[0] || r.url || '/'}`;
+/** 목록 둘째 줄: {{baseUrl}}·호스트 뺀 경로 */
+const pathOf = (url: string) => url.replace(/^\{\{[^}]*\}\}/, '').replace(/^[a-z][\w+.-]*:\/\/[^/]*/i, '') || url || '/';
 const statusClass = (status?: number) => status ? `s${Math.floor(status / 100)}xx` : 'failed';
 const headerOf = (res: ApiResponse, name: string) => res.headers.find(([k]) => k.toLowerCase() === name)?.[1] ?? '';
 const hostOf = (url: string) => {
@@ -44,9 +45,9 @@ function copyText(text: string, done: string) {
 	if (navigator.clipboard?.writeText) { void navigator.clipboard.writeText(text).then(() => toast(done), fail); } else { fail(); }
 }
 
-function MethodBadge({ method }: { method: string }) {
+function Method({ method }: { method: string }) {
 	const short = method === 'DELETE' ? 'DEL' : method === 'OPTIONS' ? 'OPT' : method;
-	return <span className={clsx('api-test-method-badge', method.toLowerCase())}>{short}</span>;
+	return <span className={clsx('api-method', method.toLowerCase())}>{short}</span>;
 }
 
 function TabStrip({ id, label, tabs, value, onChange, end }: { id: string; label: string; tabs: [string, ReactNode][]; value: string; onChange(name: string): void; end?: ReactNode }) {
@@ -90,29 +91,57 @@ function KeyValueTable({ rows, onChange, toggle, keyHint = '이름', valueHint =
 	);
 }
 
-export function TestPane({ root }: { root?: XmlNode }) {
+/** 목록 한 줄: 메서드·이름·경로. actions는 마우스를 올리거나 포커스가 있을 때 보인다(run은 늘 보임) */
+function ListItem({ method, name, sub, active, title, status, run, actions, onOpen, onRename }: {
+	method: string; name: string; sub: string; active: boolean; title?: string; status?: number | 'error' | 'running';
+	run?(): void; actions?: ReactNode; onOpen(): void; onRename?(): void;
+}) {
+	return (
+		<div className={clsx('api-item', { active })}>
+			<button type="button" className="api-item-main" title={title ?? sub} onClick={onOpen} onDoubleClick={onRename}>
+				<Method method={method} />
+				<span className="api-item-text">
+					<span className="api-item-name">{name}</span>
+					<span className="api-item-sub">{sub}</span>
+				</span>
+			</button>
+			{actions && <span className="api-item-actions">{actions}</span>}
+			{run && <button type="button" className={clsx('api-item-run codicon', status === 'running' ? 'codicon-loading codicon-modifier-spin' : 'codicon-play', status !== undefined && status !== 'running' && statusClass(status === 'error' ? undefined : status))}
+				title={status === 'running' ? '보내는 중' : `바로 보내기${typeof status === 'number' ? ` (마지막 응답 ${status})` : status === 'error' ? ' (마지막 전송 실패)' : ''}`}
+				aria-label={`${name} 바로 보내기`} disabled={status === 'running'} onClick={run} />}
+		</div>
+	);
+}
+
+export function TestPane({ root, script }: { root?: XmlNode; script?: string }) {
 	const [config, setConfig] = useState<ApiConfig>();
 	const [savedRequests, setSavedRequests] = useState<SavedRequest[]>([]);
+	const [shared, setShared] = useState<SavedRequest[]>([]);
 	const [cookies, setCookies] = useState<ApiCookie[]>([]);
-	const [history, setHistory] = useState<ApiHistoryEntry[]>([]);
 	const [req, setReq] = useState<ApiRequest>(emptyRequest);
 	const [source, setSource] = useState<Source>({ kind: 'new', name: SOURCE_LABEL.new });
-	/** Submission 초안을 수정한 내역(id → 요청). "초기화"로 버린다 */
+	/** Submission 초안을 수정한 내역(id → 요청). 화면별로 자동 저장해 다음에 열어도 남는다. XML 초안과 같아지면 지운다 */
 	const [edits, setEdits] = useState<Record<string, ApiRequest>>({});
-	const [reqTab, setReqTab] = useState('Params');
+	const [reqTab, setReqTab] = useState('Body');
 	const [resTab, setResTab] = useState('Body');
 	const [bodyView, setBodyView] = useState('Pretty');
 	const [sending, setSending] = useState<number>();
 	const [result, setResult] = useState<{ response?: ApiResponse; error?: string }>();
 	const [pop, setPop] = useState<'env' | 'cookies' | 'curl'>();
 	const [sideOpen, setSideOpen] = useState(true);
-	const [renaming, setRenaming] = useState<{ id: string; name: string; where: 'side' | 'title' }>();
+	const [renaming, setRenaming] = useState<{ id: string; scope: Scope; name: string; where: 'side' | 'title' }>();
+	/** 공용 요청 바로 보내기: 요청 id → 마지막 결과 */
+	const [quick, setQuick] = useState<Record<string, number | 'error' | 'running'>>({});
+	/** 저장된 목록·수정 내용을 다 받았는지(받은 뒤 첫 항목을 연다) */
+	const [ready, setReady] = useState(false);
 	const side = usePanelRef();
 	const urlInput = useRef<HTMLInputElement>(null);
 	const seq = useRef(0);
 	const waiting = useRef<number>(undefined);
+	/** 바로 보내기 중인 전송 번호 → 공용 요청 */
+	const quickSent = useRef(new Map<number, SavedRequest>());
 	const lastSent = useRef<{ request: ApiRequest; env: ApiEnvironment | undefined }>(undefined);
-	const drafts = useMemo(() => submissionDrafts(root), [root]);
+	const drafts = useMemo(() => submissionDrafts(root, script), [root, script]);
 	const dataInfo = useMemo(() => dataCollections(root), [root]);
 	const env = activeEnv(config);
 	const resolved = useMemo(() => resolveRequest(req, env), [req, env]);
@@ -124,12 +153,20 @@ export function TestPane({ root }: { root?: XmlNode }) {
 			const msg = e.data;
 			if (msg.type === 'apiConfig') { setConfig(msg.config); }
 			if (msg.type === 'apiRequests') { setSavedRequests(msg.requests); }
+			if (msg.type === 'apiShared') { setShared(msg.requests); }
+			if (msg.type === 'apiEdits') { editsLoaded.current = true; setEdits(msg.edits); setReady(true); }
 			if (msg.type === 'apiCookies') { setCookies(msg.cookies); }
-			if (msg.type === 'apiHistory') { setHistory(msg.history); }
 			if (msg.type === 'apiResponse' && msg.id === waiting.current) {
 				waiting.current = undefined;
 				setSending(undefined);
 				setResult({ response: msg.response, error: msg.error });
+			}
+			const ran = msg.type === 'apiResponse' ? quickSent.current.get(msg.id) : undefined;
+			if (msg.type === 'apiResponse' && ran) {
+				quickSent.current.delete(msg.id);
+				const res = msg.response;
+				setQuick(q => ({ ...q, [ran.id]: res?.status ?? 'error' }));
+				toast(res ? `${ran.name}: ${res.status} ${res.statusText}${res.setCookies.length ? ` · 쿠키 ${res.setCookies.length}개 받음` : ''}` : `${ran.name}: ${msg.error ?? '실패'}`);
 			}
 		};
 		window.addEventListener('message', on);
@@ -137,11 +174,48 @@ export function TestPane({ root }: { root?: XmlNode }) {
 		return () => window.removeEventListener('message', on);
 	}, []);
 
+	// 고친 Submission은 잠깐 모아 자동 저장(불러오기 전 빈 값으로 덮어쓰지 않게 불러온 뒤부터)
+	const editsLoaded = useRef(false);
+	const editsSaved = useRef<Record<string, ApiRequest>>(undefined);
+	useEffect(() => {
+		if (!editsLoaded.current) { return; }
+		if (editsSaved.current === undefined) { editsSaved.current = edits; return; }
+		if (editsSaved.current === edits) { return; }
+		const timer = setTimeout(() => { editsSaved.current = edits; post({ type: 'apiSaveEdits', edits }); }, 400);
+		return () => clearTimeout(timer);
+	}, [edits]);
+	// 처음 열면 첫 Submission(없으면 첫 화면 API)을 연다. 저장 못 하는 빈 요청을 보이지 않게
+	const autoOpened = useRef(false);
+	useEffect(() => {
+		if (!ready || autoOpened.current || source.kind !== 'new') { return; }
+		autoOpened.current = true;
+		const d = drafts[0], r = savedRequests[0];
+		if (d) { open(edits[d.id] ?? d.request, { kind: 'submission', id: d.id, name: d.id }); } else if (r) { open(r, { kind: 'saved', id: r.id, name: r.name }); }
+		// eslint-disable-next-line react-hooks/exhaustive-deps -- 받은 직후 한 번만
+	}, [ready]);
+	const listOf = (scope: Scope) => scope === 'shared' ? shared : savedRequests;
+	/** 목록 요청을 고치면 잠깐 모아 자동 저장(바로 저장하는 이름 변경·삭제가 오면 기다리던 것은 버린다) */
+	const listTimers = useRef<Partial<Record<Scope, ReturnType<typeof setTimeout>>>>({});
+	const postList = (scope: Scope, requests: SavedRequest[]) => post(scope === 'shared' ? { type: 'apiSaveShared', requests } : { type: 'apiSaveRequests', requests });
+	const saveListSoon = (scope: Scope, requests: SavedRequest[]) => {
+		(scope === 'shared' ? setShared : setSavedRequests)(requests);
+		clearTimeout(listTimers.current[scope]);
+		listTimers.current[scope] = setTimeout(() => postList(scope, requests), 400);
+	};
 	const update = (next: ApiRequest) => {
 		setReq(next);
+		if ((source.kind === 'saved' || source.kind === 'shared') && source.id) {
+			const scope = source.kind, id = source.id;
+			saveListSoon(scope, listOf(scope).map(r => r.id === id ? { ...next, id, name: r.name } : r));
+		}
 		if (source.kind === 'submission' && source.id) {
-			const id = source.id;
-			setEdits(all => ({ ...all, [id]: next }));
+			const id = source.id, draft = drafts.find(d => d.id === id)?.request;
+			const same = !!draft && JSON.stringify(draft) === JSON.stringify(next);
+			setEdits(all => {
+				if (same && !(id in all)) { return all; }
+				const { [id]: _old, ...rest } = all;
+				return same ? rest : { ...rest, [id]: next };
+			});
 		}
 	};
 	const patch = (part: Partial<ApiRequest>) => update({ ...req, ...part });
@@ -154,6 +228,8 @@ export function TestPane({ root }: { root?: XmlNode }) {
 		setReq(request);
 		setSource(next);
 		setResult(undefined);
+		// 본문 없는 요청(GET 등)은 Params부터
+		setReqTab(request.bodyMode === 'none' ? 'Params' : 'Body');
 	};
 	const sendRequest = (target: ApiRequest) => {
 		const check = resolveRequest(target, env);
@@ -166,6 +242,29 @@ export function TestPane({ root }: { root?: XmlNode }) {
 		post({ type: 'apiSend', id, request: target });
 	};
 	const send = () => sendRequest(req);
+	/** 공용 요청(로그인 등)을 열지 않고 보낸다. 받은 쿠키는 Cookie Jar에 들어가 모든 화면 요청에 붙는다 */
+	const runShared = (r: SavedRequest) => {
+		const missing = resolveRequest(r, env).missing;
+		if (!config || missing.length) {
+			toast(missing.length ? `${r.name}: 환경에 없는 변수 ${missing.map(m => `{{${m}}}`).join(', ')}` : '환경 설정을 불러오는 중입니다.');
+			return;
+		}
+		const id = ++seq.current;
+		quickSent.current.set(id, r);
+		setQuick(q => ({ ...q, [r.id]: 'running' }));
+		post({ type: 'apiSend', id, request: r });
+	};
+	/** 화면 API ▶: 열고 바로 보낸다(응답은 아래 카드에). 공용 ▶와 달리 테스트하는 응답을 봐야 하므로 연다 */
+	const runHere = (request: ApiRequest, next: Source) => {
+		const missing = resolveRequest(request, env).missing;
+		open(request, next);
+		if (missing.length) {
+			toast(`${next.name}: 환경에 없는 변수 ${missing.map(m => `{{${m}}}`).join(', ')}`);
+			return;
+		}
+		if (waiting.current !== undefined) { return; }
+		sendRequest(request);
+	};
 	const retryInsecure = () => {
 		const next: ApiRequest = { ...req, insecure: true };
 		update(next);
@@ -175,12 +274,12 @@ export function TestPane({ root }: { root?: XmlNode }) {
 		setConfig(next);
 		post({ type: 'apiSaveConfig', config: next });
 	};
-	const saveRequests = (requests: SavedRequest[]) => {
-		setSavedRequests(requests);
-		post({ type: 'apiSaveRequests', requests });
+	const saveList = (scope: Scope, requests: SavedRequest[]) => {
+		clearTimeout(listTimers.current[scope]);
+		(scope === 'shared' ? setShared : setSavedRequests)(requests);
+		postList(scope, requests);
 	};
-	const createNewRequest = () => {
-		open(emptyRequest(), { kind: 'new', name: SOURCE_LABEL.new });
+	const focusUrl = () => {
 		setTimeout(() => {
 			const input = urlInput.current;
 			if (!input) { return; }
@@ -188,30 +287,27 @@ export function TestPane({ root }: { root?: XmlNode }) {
 			input.setSelectionRange(input.value.length, input.value.length);
 		}, 0);
 	};
-	const saveAsNew = () => {
-		const { id: _id, name: _name, ...plain } = req as SavedRequest;
-		const item: SavedRequest = { ...plain, id: newId(), name: source.kind === 'submission' || source.kind === 'saved' ? source.name : nextSavedName(req.method, savedRequests) };
-		saveRequests([...savedRequests, item]);
-		setSource({ kind: 'saved', id: item.id, name: item.name });
-		toast(`저장된 요청에 추가했습니다: ${item.name}`);
+	/** 목록 + : 그 목록 끝에 바로 넣고 연 뒤 이름부터 정하게 한다(기본 [GET] 요청N). 이름을 받아 오면(cURL) 주소로 */
+	const addTo = (scope: Scope, request: ApiRequest = emptyRequest(), name?: string) => {
+		const list = listOf(scope);
+		const item: SavedRequest = { ...request, id: newId(), name: name ?? nextSavedName(request.method, list) };
+		saveList(scope, [...list, item]);
+		open(item, { kind: scope, id: item.id, name: item.name });
+		if (name === undefined) { setRenaming({ id: item.id, scope, name: item.name, where: 'title' }); } else { focusUrl(); }
 	};
-	const saveCurrent = () => {
-		if (source.kind === 'saved' && source.id && savedRequests.some(r => r.id === source.id)) {
-			const id = source.id;
-			saveRequests(savedRequests.map(r => r.id === id ? { ...req, id, name: r.name } : r));
-			toast(`요청을 저장했습니다: ${source.name}`);
-		} else {
-			saveAsNew();
-		}
-	};
+	const isSaved = (source.kind === 'saved' || source.kind === 'shared') && !!source.id && listOf(source.kind).some(r => r.id === source.id);
 	const rename = () => {
 		if (!renaming) { return; }
 		const name = renaming.name.trim();
 		if (name) {
-			saveRequests(savedRequests.map(r => r.id === renaming.id ? { ...r, name } : r));
-			if (source.kind === 'saved' && source.id === renaming.id) { setSource({ ...source, name }); }
+			saveList(renaming.scope, listOf(renaming.scope).map(r => r.id === renaming.id ? { ...r, name } : r));
+			if (source.kind === renaming.scope && source.id === renaming.id) { setSource({ ...source, name }); }
 		}
 		setRenaming(undefined);
+	};
+	const remove = (scope: Scope, r: SavedRequest) => {
+		saveList(scope, listOf(scope).filter(x => x.id !== r.id));
+		if (source.kind === scope && source.id === r.id) { setSource({ kind: 'new', name: r.name }); }
 	};
 	const saveVariable = (key: string, value: string) => {
 		const name = key.trim();
@@ -223,30 +319,19 @@ export function TestPane({ root }: { root?: XmlNode }) {
 		saveConfig({ ...config, environments: config.environments.map(e => e === env ? { ...e, variables } : e) });
 		toast(`${env.name} 환경의 {{${name}}} 변수에 저장했습니다.`);
 	};
-	const resetAllSubmissions = () => {
-		setEdits({});
-		const draft = source.kind === 'submission' && drafts.find(d => d.id === source.id);
-		if (draft) { open(draft.request, source); }
-		toast('화면 XML의 Submission 기준으로 다시 불러왔습니다.');
-	};
-	const resetCurrentSubmission = () => {
-		if (source.kind !== 'submission' || !source.id) { return; }
-		const id = source.id;
-		const draft = drafts.find(d => d.id === id);
-		if (!draft) { return; }
-		setEdits(all => {
-			const next = { ...all };
-			delete next[id];
-			return next;
-		});
+	/** 고친 Submission을 화면 XML 초안으로 되돌린다(저장된 수정 내용도 지움) */
+	const resetSubmission = () => {
+		const id = source.kind === 'submission' ? source.id : undefined;
+		const draft = id && drafts.find(d => d.id === id);
+		if (!id || !draft) { return; }
+		setEdits(({ [id]: _old, ...rest }) => rest);
 		open(draft.request, source);
-		toast(`${id} 요청을 XML 기준으로 되돌렸습니다.`);
 	};
 	const importCurl = (text: string) => {
 		try {
 			const { request, insecure } = parseCurl(text.trim());
-			open({ ...request, ...insecure && { insecure } }, { kind: 'new', name: defaultName(request) });
-			toast('cURL 명령을 요청에 채웠습니다.');
+			addTo('saved', { ...request, ...insecure && { insecure } }, `${request.method} ${pathOf(request.url).split('?')[0]}`);
+			toast('cURL 명령을 화면 API에 추가했습니다.');
 			return true;
 		} catch (e) {
 			toast(`cURL을 가져오지 못했습니다: ${errorMessage(e)}`);
@@ -258,173 +343,137 @@ export function TestPane({ root }: { root?: XmlNode }) {
 	const jarCookies = matchCookies(cookies, resolved.url, Date.now());
 	const headerCookie = resolved.headers.find(([k, v]) => k.toLowerCase() === 'cookie' && v.trim())?.[1];
 	const params = queryParams(req.url);
-	const isSaved = source.kind === 'saved' && !!source.id && savedRequests.some(r => r.id === source.id);
-	const isSubmissionEdited = source.kind === 'submission' && !!source.id && !!edits[source.id];
+	const draftOf = source.kind === 'submission' ? drafts.find(d => d.id === source.id) : undefined;
+	const renameInput = (where: 'side' | 'title') => renaming?.where === where && <input className={where === 'side' ? 'api-item-rename' : 'api-card-rename'} value={renaming.name} aria-label="요청 이름" autoFocus
+		onFocus={e => e.currentTarget.select()} onChange={e => setRenaming({ ...renaming, name: e.target.value })} onBlur={rename}
+		onKeyDown={e => { if (e.key === 'Enter') { rename(); if (where === 'title') { focusUrl(); } } else if (e.key === 'Escape') { e.stopPropagation(); setRenaming(undefined); } }} />;
+	const savedItem = (scope: Scope, r: SavedRequest) => renaming?.where === 'side' && renaming.scope === scope && renaming.id === r.id
+		? <div key={r.id} className="api-item">{renameInput('side')}</div>
+		: <ListItem key={r.id} method={r.method} name={r.name} sub={pathOf(r.url)} title={r.url} active={source.kind === scope && source.id === r.id}
+			status={scope === 'shared' ? quick[r.id] : undefined} run={scope === 'shared' ? () => runShared(r) : () => runHere(r, { kind: scope, id: r.id, name: r.name })}
+			onOpen={() => open(r, { kind: scope, id: r.id, name: r.name })} onRename={() => setRenaming({ id: r.id, scope, name: r.name, where: 'side' })}
+			actions={<>
+				<button type="button" className="icon codicon codicon-edit" title="이름 변경" aria-label="이름 변경" onClick={() => setRenaming({ id: r.id, scope, name: r.name, where: 'side' })} />
+				<button type="button" className="icon codicon codicon-trash" title="삭제" aria-label="삭제" onClick={() => remove(scope, r)} />
+			</>} />;
 
 	return (
-		<div className="api-test" onKeyDown={e => { if (e.key === 'Escape' && pop) { e.stopPropagation(); setPop(undefined); } }}>
-			<div className="api-test-toolbar">
-				<button type="button" className={clsx('icon codicon codicon-layout-sidebar-left', { active: sideOpen })} title={sideOpen ? '요청 목록 접기' : '요청 목록 펼치기'} aria-label="요청 목록" aria-expanded={sideOpen}
-					onClick={() => { if (side.current?.isCollapsed()) { side.current.expand(); } else { side.current?.collapse(); } }} />
-				<label className="api-test-env" title="사용할 환경 선택">
-					<span className="codicon codicon-symbol-variable" aria-hidden="true" />
-					<select value={config?.active ?? ''} aria-label="환경 선택" disabled={!config} onChange={e => config && saveConfig({ ...config, active: e.target.value })}>
-						{config?.environments.map(e => <option key={e.name} value={e.name}>{e.name}</option>)}
-					</select>
-				</label>
-				<button type="button" className={clsx('api-test-tool', { active: pop === 'env' })} title="환경 변수({{baseUrl}} 등)와 공통 헤더를 설정합니다." disabled={!config} onClick={() => setPop(p => p === 'env' ? undefined : 'env')}>
-					<span className="codicon codicon-settings" aria-hidden="true" />환경 변수</button>
-				<button type="button" className={clsx('api-test-tool', { active: pop === 'cookies' })} title="로그인 세션 쿠키(Cookie Jar)를 확인하거나 직접 입력합니다." onClick={() => setPop(p => p === 'cookies' ? undefined : 'cookies')}>
-					<span className="codicon codicon-key" aria-hidden="true" />쿠키<span className="api-test-badge">{cookies.length}</span></button>
-				<span className="api-test-spacer" />
-				<button type="button" className={clsx('api-test-tool', { active: pop === 'curl' })} title="Chrome 개발자 도구의 Copy as cURL 명령을 붙여 넣어 요청을 채웁니다." onClick={() => setPop(p => p === 'curl' ? undefined : 'curl')}>
-					<span className="codicon codicon-terminal" aria-hidden="true" />cURL 가져오기</button>
-			</div>
+		<div className="api-test" onKeyDown={e => { if (e.key === 'Escape' && pop) { e.stopPropagation(); setPop(undefined); } }}
+			// Ctrl+Enter: 본문 편집 중에도 보내기(편집기의 빈 줄 넣기보다 먼저)
+			onKeyDownCapture={e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !e.altKey && source.kind !== 'new' && !pop) { e.preventDefault(); e.stopPropagation(); if (sending === undefined) { send(); } } }}>
 			<Group orientation="horizontal" className="api-test-layout">
-				<Panel id="api-test-side" panelRef={side} defaultSize={260} minSize={160} maxSize="45%" collapsible collapsedSize={0} onResize={size => setSideOpen(size.asPercentage > 0)}>
-					<div className="api-test-side" inert={!sideOpen}>
-						<section className="api-test-section">
-							<header className="api-test-side-head">
-								<span className="api-test-side-title">화면 Submission<span className="api-test-count">{drafts.length}</span></span>
-								<button type="button" className="icon codicon codicon-refresh" title="화면 XML의 Submission 기준으로 다시 불러옵니다." aria-label="XML에서 다시 불러오기" onClick={resetAllSubmissions} />
-							</header>
-							{drafts.length ? drafts.map(d => (
-								<button key={d.id} type="button" className={clsx('api-test-item', { active: source.kind === 'submission' && source.id === d.id })} title={d.action || '(action 없음)'}
-									onClick={() => open(edits[d.id] ?? d.request, { kind: 'submission', id: d.id, name: d.id })}>
-									<MethodBadge method={d.method} />
-									<span className="api-test-item-body">
-										<span className="api-test-item-name">{d.id}{edits[d.id] && <span className="api-test-edited" title="수정된 내용이 있습니다."> •</span>}</span>
-										<span className="api-test-item-sub">{d.action || '(action 없음)'}</span>
-									</span>
-								</button>
-							)) : <EmptyState compact icon="info">현재 화면에 Submission이 없습니다.</EmptyState>}
-						</section>
-						<section className="api-test-section">
-							<header className="api-test-side-head">
-								<span className="api-test-side-title">저장된 요청<span className="api-test-count">{savedRequests.length}</span></span>
-								<button type="button" className="icon codicon codicon-add" title="새 API 요청 만들기" aria-label="새 요청 만들기" onClick={createNewRequest} />
-							</header>
-							{savedRequests.length ? savedRequests.map(r => renaming?.where === 'side' && renaming.id === r.id
-								? <input key={r.id} className="api-test-rename" value={renaming.name} aria-label="요청 이름" autoFocus onChange={e => setRenaming({ ...renaming, name: e.target.value })}
-									onBlur={rename} onKeyDown={e => { if (e.key === 'Enter') { rename(); } else if (e.key === 'Escape') { e.stopPropagation(); setRenaming(undefined); } }} />
-								: <div key={r.id} className="api-test-item-wrap">
-									<button type="button" className={clsx('api-test-item', { active: source.kind === 'saved' && source.id === r.id })} title={r.url}
-										onClick={() => open(r, { kind: 'saved', id: r.id, name: r.name })}
-										onDoubleClick={() => setRenaming({ id: r.id, name: r.name, where: 'side' })}>
-										<MethodBadge method={r.method} />
-										<span className="api-test-item-body">
-											<span className="api-test-item-name">{r.name}</span>
-											<span className="api-test-item-sub">{r.url}</span>
-										</span>
-									</button>
-									<span className="api-test-item-actions">
-										<button type="button" className="icon codicon codicon-edit" title="이름 변경" aria-label="이름 변경" onClick={() => setRenaming({ id: r.id, name: r.name, where: 'side' })} />
-										<button type="button" className="icon codicon codicon-copy" title="복제" aria-label="복제" onClick={() => {
-											const at = savedRequests.indexOf(r);
-											saveRequests([...savedRequests.slice(0, at + 1), { ...r, id: newId(), name: `${r.name} 복사본` }, ...savedRequests.slice(at + 1)]);
-										}} />
-										<button type="button" className="icon codicon codicon-trash" title="삭제" aria-label="삭제" onClick={() => {
-											saveRequests(savedRequests.filter(x => x.id !== r.id));
-											if (source.kind === 'saved' && source.id === r.id) { setSource({ kind: 'new', name: r.name }); }
-										}} />
-									</span>
-								</div>)
-								: <EmptyState compact icon="bookmark">직접 만든 API 요청을 저장해 두고 반복 테스트하세요.</EmptyState>}
-						</section>
-						<section className="api-test-section">
-							<header className="api-test-side-head">
-								<span className="api-test-side-title">최근 기록<span className="api-test-count">{history.length}</span></span>
-								<button type="button" className="icon codicon codicon-clear-all" title="최근 기록 비우기" aria-label="기록 비우기" disabled={!history.length} onClick={() => post({ type: 'apiClearHistory' })} />
-							</header>
-							{history.length ? history.map((h, i) => (
-								<button key={`${h.at}-${i}`} type="button" className="api-test-item" title={h.url} onClick={() => open(h.request, { kind: 'history', name: defaultName(h.request) })}>
-									<MethodBadge method={h.method} />
-									<span className="api-test-item-body">
-										<span className="api-test-item-name">{h.url.replace(/^[a-z]+:\/\/[^/]*/i, '') || h.url}</span>
-										<span className="api-test-item-sub">{new Date(h.at).toLocaleTimeString('ko-KR', { hour12: false })}</span>
-									</span>
-									<span className={clsx('api-test-item-status', statusClass(h.status))}>{h.status ?? '오류'}</span>
-								</button>
-							)) : <EmptyState compact icon="history">전송한 요청 기록이 여기에 쌓입니다.</EmptyState>}
-						</section>
-					</div>
+				<Panel id="api-test-side" panelRef={side} defaultSize={240} minSize={170} maxSize="45%" collapsible collapsedSize={0} onResize={size => setSideOpen(size.asPercentage > 0)}>
+					<aside className="api-side" inert={!sideOpen}>
+						<div className="api-side-scroll">
+							<section className="api-side-section">
+								<header className="api-side-head">
+									<span title="이 화면의 Submission과 이 화면에서 만든 요청">화면 API</span>
+									<button type="button" className="icon codicon codicon-terminal" title="cURL 가져오기 (Chrome 개발자 도구 Copy as cURL)" aria-label="cURL 가져오기" onClick={() => setPop(p => p === 'curl' ? undefined : 'curl')} />
+									<button type="button" className="icon codicon codicon-add" title="화면 API 추가" aria-label="화면 API 추가" onClick={() => addTo('saved')} />
+								</header>
+								{drafts.map(d => <ListItem key={d.id} method={d.method} name={d.id} sub={d.action ? pathOf(d.action) : 'action 없음'} title={d.action || 'action이 비어 있습니다. URL을 직접 입력해 주세요.'}
+									active={source.kind === 'submission' && source.id === d.id}
+								run={() => runHere(edits[d.id] ?? d.request, { kind: 'submission', id: d.id, name: d.id })}
+									onOpen={() => open(edits[d.id] ?? d.request, { kind: 'submission', id: d.id, name: d.id })} />)}
+								{savedRequests.map(r => savedItem('saved', r))}
+								{!drafts.length && !savedRequests.length && <p className="api-side-empty">이 화면에 Submission이 없습니다. + 로 요청을 추가하세요.</p>}
+							</section>
+							<section className="api-side-section">
+								<header className="api-side-head">
+									<span title="로그인처럼 모든 화면에서 쓰는 요청. ▶로 바로 보내면 받은 쿠키가 모든 화면 요청에 붙습니다.">공용 API</span>
+									<button type="button" className="icon codicon codicon-add" title="공용 API 추가" aria-label="공용 API 추가" onClick={() => addTo('shared')} />
+								</header>
+								{shared.map(r => savedItem('shared', r))}
+								{!shared.length && <p className="api-side-empty">로그인 같은 공용 API를 저장하세요.</p>}
+							</section>
+						</div>
+						<footer className="api-side-foot">
+							<label className="api-env" title="환경 선택">
+								<span className="codicon codicon-server-environment" aria-hidden="true" />
+								<select value={config?.active ?? ''} aria-label="환경 선택" disabled={!config} onChange={e => config && saveConfig({ ...config, active: e.target.value })}>
+									{config?.environments.map(e => <option key={e.name} value={e.name}>{e.name}</option>)}
+								</select>
+							</label>
+							<button type="button" className={clsx('api-foot-btn', { active: pop === 'env' })} title="환경 변수({{baseUrl}} 등)와 공통 헤더" aria-label="환경 변수" disabled={!config} onClick={() => setPop(p => p === 'env' ? undefined : 'env')}>
+								<span className="codicon codicon-symbol-variable" aria-hidden="true" /></button>
+							<button type="button" className={clsx('api-foot-btn', { active: pop === 'cookies' })} title="쿠키(Cookie Jar): 로그인 세션" aria-label="쿠키" onClick={() => setPop(p => p === 'cookies' ? undefined : 'cookies')}>
+								<span className="codicon codicon-key" aria-hidden="true" /><span className="api-test-badge">{cookies.length}</span></button>
+						</footer>
+					</aside>
 				</Panel>
 				<Separator className={clsx('resizer', { collapsed: !sideOpen })} />
 				<Panel id="api-test-main" minSize={260}>
-					<Group orientation="vertical">
-						<Panel id="api-test-request" defaultSize="55%" minSize={150}>
-							<div className="api-test-request">
-								<div className="api-test-title">
-									<span className={clsx('api-test-source', source.kind)}>{SOURCE_LABEL[source.kind]}</span>
-									{isSaved && renaming?.where === 'title' && renaming.id === source.id
-										? <input className="api-test-title-rename" value={renaming.name} aria-label="요청 이름 변경" autoFocus
-											onFocus={e => e.currentTarget.select()}
-											onChange={e => setRenaming({ ...renaming, name: e.target.value })}
-											onBlur={rename}
-											onKeyDown={e => { if (e.key === 'Enter') { rename(); } else if (e.key === 'Escape') { e.stopPropagation(); setRenaming(undefined); } }} />
-										: <span className={clsx('api-test-name', { editable: isSaved })}
-											title={isSaved ? `${source.name} (더블클릭하여 이름 변경)` : source.name}
-											onDoubleClick={() => { if (isSaved && source.id) { setRenaming({ id: source.id, name: source.name, where: 'title' }); } }}>{source.name}</span>}
-									{isSubmissionEdited && <button type="button" className="api-test-chip" title="수정한 내용을 버리고 XML 기준으로 되돌립니다." onClick={resetCurrentSubmission}>
-										<span className="codicon codicon-discard" aria-hidden="true" />XML 초기화</button>}
-									{req.insecure && <button type="button" className="api-test-chip warn" title="이 요청은 HTTPS 인증서 검증을 건너뜁니다. 누르면 다시 검증합니다." onClick={() => patch({ insecure: false })}>
+					<Group orientation="vertical" className="api-main">
+						<Panel id="api-test-request" defaultSize="58%" minSize={150}>
+							<section className="api-card api-test-request" aria-label="요청">
+								<div className="api-card-head">
+									<button type="button" className={clsx('icon codicon codicon-layout-sidebar-left', { active: sideOpen })} title={sideOpen ? '목록 접기' : '목록 펼치기'} aria-label="요청 목록" aria-expanded={sideOpen}
+										onClick={() => { if (side.current?.isCollapsed()) { side.current.expand(); } else { side.current?.collapse(); } }} />
+									{isSaved && renaming?.where === 'title' && renaming.id === source.id ? renameInput('title')
+										: <span className={clsx('api-card-title', { editable: isSaved })} title={isSaved ? `${source.name} (더블클릭하여 이름 변경)` : source.name}
+											onDoubleClick={() => { if (isSaved && source.id) { setRenaming({ id: source.id, scope: source.kind as Scope, name: source.name, where: 'title' }); } }}>{source.kind === 'new' ? '' : source.name}</span>}
+									{source.kind !== 'new' && <span className={clsx('api-kind', source.kind)}>{SOURCE_LABEL[source.kind]}</span>}
+									{source.kind === 'submission' && source.id && edits[source.id] && <button type="button" className="api-chip" title="고친 내용을 지우고 화면 XML의 Submission 기준으로 되돌립니다." onClick={resetSubmission}>
+										<span className="codicon codicon-discard" aria-hidden="true" />초기화</button>}
+									{req.insecure && <button type="button" className="api-chip warn" title="이 요청은 HTTPS 인증서 검증을 건너뜁니다. 누르면 다시 검증합니다." onClick={() => patch({ insecure: false })}>
 										<span className="codicon codicon-unlock" aria-hidden="true" />SSL 검증 꺼짐<span className="codicon codicon-close" aria-hidden="true" /></button>}
+									<span className="api-test-spacer" />
 								</div>
-								<form className="api-test-bar" onSubmit={e => { e.preventDefault(); send(); }}>
-									<select className={clsx('api-test-method', req.method.toLowerCase())} value={req.method} aria-label="HTTP 메서드" onChange={e => patch({ method: e.target.value })}>
-										{[...new Set([...API_METHODS, req.method])].map(m => <option key={m} value={m}>{m}</option>)}
-									</select>
-									<input ref={urlInput} className="api-test-url" value={req.url} placeholder="{{baseUrl}}/api/example.do" aria-label="요청 URL" spellCheck={false} onChange={e => patch({ url: e.target.value })} />
-									{sending === undefined
-										? <button type="submit" className="btn btn-primary api-test-send" title="요청 전송 (Enter)" disabled={!config || resolved.missing.length > 0}><span className="codicon codicon-send" aria-hidden="true" />전송</button>
-										: <button type="button" className="btn btn-secondary api-test-cancel" onClick={() => post({ type: 'apiCancel', id: sending })}><span className="codicon codicon-debug-stop" aria-hidden="true" />취소</button>}
-									<button type="button" className="btn btn-secondary api-test-save" disabled={!config}
-										title={isSaved ? '현재 저장된 요청에 변경 내용을 덮어씁니다.' : '현재 요청을 저장된 요청 목록에 추가합니다.'} onClick={saveCurrent}>
-										<span className="codicon codicon-save" aria-hidden="true" />{isSaved ? '저장' : '요청 저장'}</button>
-								</form>
-								{resolved.missing.length > 0 && <div className="api-test-warn">
-									<span className="codicon codicon-warning" aria-hidden="true" />
-									<span>{env ? `${env.name} 환경에` : '선택한 환경에'} 없는 변수: {resolved.missing.map(m => `{{${m}}}`).join(', ')}</span>
-									<button type="button" className="api-test-link" onClick={() => setPop('env')}>환경 변수 설정</button>
-								</div>}
-								<TabStrip id="api-test-request-tabs" label="요청 설정" value={reqTab} onChange={setReqTab} tabs={[
-									['Params', <>Params{params.length > 0 && <span className="api-test-tab-count">{params.length}</span>}</>],
-									['Headers', <>Headers{req.headers.length > 0 && <span className="api-test-tab-count">{req.headers.length}</span>}</>],
-									['Body', <>Body{req.bodyMode !== 'none' && <span className="api-test-tab-dot" aria-hidden="true" />}</>],
-									['Cookies', <>Cookies<span className="api-test-tab-count">{req.cookie.trim() || headerCookie ? '직접' : jarCookies.length}</span></>],
-								]} />
-								<div id="api-test-request-tabs" className="api-test-tab-body" role="tabpanel" aria-labelledby={`api-test-request-tabs-${reqTab}`}>
-									{reqTab === 'Params' && <KeyValueTable rows={params} onChange={rows => patch({ url: withParams(req.url, rows) })} addLabel="파라미터 추가" />}
-									{reqTab === 'Headers' && <>
-										<KeyValueTable rows={req.headers} toggle onChange={headers => patch({ headers })} keyHint="헤더 이름" addLabel="헤더 추가" />
-										{envHeaders > 0 && <p className="api-test-note">{env!.name} 환경의 공통 헤더 {envHeaders}개도 함께 전송됩니다. 같은 이름이면 이 요청의 값이 우선합니다.</p>}
-									</>}
-									{reqTab === 'Body' && <BodyEditor req={req} dataItems={dataInfo.items} baseNode={dataInfo.baseNode} onChange={patch} />}
-									{reqTab === 'Cookies' && <div className="api-test-cookies">
-										<p className="api-test-note">{req.cookie.trim() ? '아래에 직접 입력한 Cookie 값만 전송합니다(Cookie Jar는 사용하지 않습니다).'
-											: headerCookie ? 'Headers에 지정한 Cookie가 같은 이름의 Cookie Jar 값보다 우선합니다.'
-												: jarCookies.length ? `Cookie Jar에서 이 주소와 일치하는 쿠키 ${jarCookies.length}개를 자동으로 붙여 전송합니다.` : '이 주소에 자동으로 붙을 쿠키가 Cookie Jar에 없습니다.'}</p>
-										{!req.cookie.trim() && jarCookies.map(c => <div key={`${c.domain}${c.path}${c.name}`} className="api-test-cookie-line"><b>{c.name}</b>={c.value}<span className="api-test-item-sub">{c.domain}{c.path}</span></div>)}
-										<label className="api-test-label" htmlFor="api-test-cookie">Cookie 직접 입력 <span className="api-test-item-sub">세미콜론(;) 또는 줄바꿈으로 구분 · 입력 시 Cookie Jar 대신 전송</span></label>
-										<textarea id="api-test-cookie" className="api-test-code short" value={req.cookie} spellCheck={false} placeholder={'예: JSESSIONID=abc123; theme=dark'}
-											onChange={e => patch({ cookie: e.target.value })} />
+								{source.kind === 'new' ? <div className="api-test-res-empty"><EmptyState icon="list-unordered">왼쪽 목록에서 API를 고르거나 + 로 추가하세요.</EmptyState></div> : <>
+									<form className="api-bar" onSubmit={e => { e.preventDefault(); send(); }}>
+										<select className={clsx('api-bar-method', req.method.toLowerCase())} value={req.method} aria-label="HTTP 메서드" onChange={e => patch({ method: e.target.value })}>
+											{[...new Set([...API_METHODS, req.method])].map(m => <option key={m} value={m}>{m}</option>)}
+										</select>
+										<input ref={urlInput} className="api-test-url" value={req.url} placeholder="{{baseUrl}}/api/example.do" aria-label="요청 URL" spellCheck={false} onChange={e => patch({ url: e.target.value })} />
+										{sending === undefined
+											? <button type="submit" className="api-bar-send api-test-send" title="보내기 (Enter, 본문에서는 Ctrl+Enter)" disabled={!config || resolved.missing.length > 0}><span className="codicon codicon-play" aria-hidden="true" />보내기</button>
+											: <button type="button" className="api-bar-send cancel api-test-cancel" onClick={() => post({ type: 'apiCancel', id: sending })}><span className="codicon codicon-debug-stop" aria-hidden="true" />취소</button>}
+									</form>
+									{draftOf && !draftOf.action && <div className="api-test-warn"><span className="codicon codicon-info" aria-hidden="true" />이 Submission은 action이 비어 있고 Script에서도 찾지 못했습니다. URL을 직접 입력해 주세요.</div>}
+									{resolved.missing.length > 0 && <div className="api-test-warn">
+										<span className="codicon codicon-warning" aria-hidden="true" />
+										<span>{env ? `${env.name} 환경에` : '선택한 환경에'} 없는 변수: {resolved.missing.map(m => `{{${m}}}`).join(', ')}</span>
+										<button type="button" className="api-test-link" onClick={() => setPop('env')}>환경 변수 설정</button>
 									</div>}
-								</div>
-							</div>
+									<TabStrip id="api-test-request-tabs" label="요청 설정" value={reqTab} onChange={setReqTab} tabs={[
+										['Body', 'Body'],
+										['Params', <>Params{params.length > 0 && <span className="api-test-tab-count">{params.length}</span>}</>],
+										['Headers', <>Headers{req.headers.length > 0 && <span className="api-test-tab-count">{req.headers.length}</span>}</>],
+										['Cookies', <>Cookies<span className="api-test-tab-count">{req.cookie.trim() || headerCookie ? '직접' : jarCookies.length}</span></>],
+									]} />
+									<div id="api-test-request-tabs" className="api-test-tab-body" role="tabpanel" aria-labelledby={`api-test-request-tabs-${reqTab}`}>
+										{reqTab === 'Params' && <KeyValueTable rows={params} onChange={rows => patch({ url: withParams(req.url, rows) })} addLabel="파라미터 추가" />}
+										{reqTab === 'Headers' && <>
+											<KeyValueTable rows={req.headers} toggle onChange={headers => patch({ headers })} keyHint="헤더 이름" addLabel="헤더 추가" />
+											{envHeaders > 0 && <p className="api-test-note">{env!.name} 환경의 공통 헤더 {envHeaders}개도 함께 보냅니다. 같은 이름이면 이 요청의 값이 우선합니다.</p>}
+										</>}
+										{reqTab === 'Body' && <BodyEditor req={req} dataItems={dataInfo.items} baseNode={dataInfo.baseNode} onChange={patch} />}
+										{reqTab === 'Cookies' && <div className="api-test-cookies">
+											<p className="api-test-note">{req.cookie.trim() ? '아래에 직접 입력한 Cookie 값만 보냅니다(Cookie Jar는 쓰지 않습니다).'
+												: headerCookie ? 'Headers에 지정한 Cookie가 같은 이름의 Cookie Jar 값보다 우선합니다.'
+													: jarCookies.length ? `Cookie Jar에서 이 주소와 맞는 쿠키 ${jarCookies.length}개를 자동으로 붙입니다.` : '이 주소에 붙을 쿠키가 없습니다. 공용 API의 로그인 요청을 ▶로 먼저 보내 보세요.'}</p>
+											{!req.cookie.trim() && jarCookies.map(c => <div key={`${c.domain}${c.path}${c.name}`} className="api-test-cookie-line"><b>{c.name}</b>={c.value}<span className="api-test-item-sub">{c.domain}{c.path}</span></div>)}
+											<label className="api-test-label" htmlFor="api-test-cookie">Cookie 직접 입력 <span className="api-test-item-sub">세미콜론(;) 또는 줄바꿈으로 구분 · 입력하면 Cookie Jar 대신 보냄</span></label>
+											<textarea id="api-test-cookie" className="api-test-code short" value={req.cookie} spellCheck={false} placeholder={'예: JSESSIONID=abc123; theme=dark'}
+												onChange={e => patch({ cookie: e.target.value })} />
+										</div>}
+									</div>
+								</>}
+							</section>
 						</Panel>
 						<Separator className="resizer" />
 						<Panel id="api-test-response" minSize={100}>
-							<div className="api-test-response">
+							<section className="api-card api-test-response" aria-label="응답">
 								<div className="api-test-res-head" role="status">
-									<span className="api-test-res-title">응답</span>
-									{sending !== undefined ? <span className="api-test-pending"><span className="codicon codicon-loading codicon-modifier-spin" aria-hidden="true" />요청을 보내는 중…</span>
+									<span className="api-card-title">응답</span>
+									{sending !== undefined ? <span className="api-test-pending"><span className="codicon codicon-loading codicon-modifier-spin" aria-hidden="true" />기다리는 중…</span>
 										: result?.error ? <span className="api-test-error">
 											<span className="codicon codicon-error" aria-hidden="true" /><span>{result.error}</span>
-											{canRetryInsecure && <button type="button" className="btn btn-secondary api-test-small" onClick={retryInsecure}>SSL 검증 끄고 다시 전송</button>}
+											{canRetryInsecure && <button type="button" className="api-ghost" onClick={retryInsecure}>SSL 검증 끄고 다시 보내기</button>}
 										</span>
 										: response ? <>
 											<span className={clsx('api-test-status', statusClass(response.status))}>{response.status} {response.statusText}</span>
-											<span className="api-test-meta" title="소요 시간">{response.timeMs} ms</span>
+											<span className="api-test-meta" title="걸린 시간">{response.timeMs} ms</span>
 											<span className="api-test-meta" title="읽은 응답 크기">{response.truncated && '≥ '}{formatBytes(response.size)}</span>
 											{response.redirects > 0 && <span className="api-test-meta" title={response.url}>리다이렉트 {response.redirects}회</span>}
 										</> : null}
@@ -447,10 +496,10 @@ export function TestPane({ root }: { root?: XmlNode }) {
 										{resTab === 'Cookies' && (response.setCookies.length ? <table className="api-test-table"><tbody>{response.setCookies.map(({ header: raw, url }, i) => {
 											const c = parseSetCookie(raw, url, Date.now());
 											return <tr key={i}><th>{c?.name ?? '(무시됨)'}</th><td title={raw}>{c ? c.value : raw}</td><td className="api-test-item-sub">{c && [c.domain + c.path, c.httpOnly && 'HttpOnly', c.secure && 'Secure', c.expires === undefined ? '세션' : new Date(c.expires).toLocaleString('ko-KR')].filter(Boolean).join(' · ')}</td></tr>;
-										})}</tbody></table> : <EmptyState compact icon="info">응답에 포함된 Set-Cookie가 없습니다.</EmptyState>)}
+										})}</tbody></table> : <EmptyState compact icon="info">응답에 Set-Cookie가 없습니다.</EmptyState>)}
 									</div>
-								</> : sending === undefined && !result?.error && <div className="api-test-res-empty"><EmptyState icon="send">요청을 전송하면 응답 결과가 여기에 표시됩니다.</EmptyState></div>}
-							</div>
+								</> : sending === undefined && !result?.error && <div className="api-test-res-empty"><EmptyState icon="play">보내기를 누르면 응답이 여기에 보입니다.</EmptyState></div>}
+							</section>
 						</Panel>
 					</Group>
 				</Panel>
@@ -501,7 +550,7 @@ function BodyEditor({ req, dataItems, baseNode, onChange }: {
 	return (
 		<div className="api-test-body-editor">
 			<div className="api-test-row">
-				<Segmented value={BODY_LABELS[req.bodyMode]} options={BODY_OPTIONS} aria-label="본문 형식" onChange={label => onChange({ bodyMode: modeFromLabel(label) })} />
+				<Segmented value={BODY_LABELS[req.bodyMode]} options={BODY_OPTIONS} aria-label="본문 형식" onChange={label => onChange(withBodyMode(req, modeFromLabel(label)))} />
 				<div ref={pickerRef} className="api-test-picker">
 					<button type="button" className={clsx('btn btn-secondary api-test-small', { active: pickerOpen })} disabled={!dataItems.length}
 						title={dataItems.length ? '현재 화면의 DataMap·DataList 구조를 본문에 넣습니다.' : '현재 화면에 DataMap·DataList가 없습니다.'}
@@ -615,8 +664,10 @@ function EnvPop({ config, onSave, onClose }: { config: ApiConfig; onSave(config:
 			</div>
 			<h4 className="api-test-label">공통 헤더 <span className="api-test-item-sub">이 환경의 모든 요청에 자동으로 포함됩니다.</span></h4>
 			<KeyValueTable rows={env.headers} toggle onChange={headers => setEnv({ headers })} keyHint="헤더 이름" addLabel="공통 헤더 추가" />
-			<label className="api-test-row api-test-label">응답 대기 시간(ms)
-				<input type="number" min={1000} step={1000} value={draft.timeoutMs} aria-label="응답 대기 시간" onChange={e => setDraft(d => ({ ...d, timeoutMs: Number(e.target.value) || d.timeoutMs }))} />
+			{/* 저장 값은 ms(readConfig가 1~600초로 맞춤), 화면은 초 */}
+			<label className="api-test-row api-test-label" title="응답이 이 시간 안에 끝나지 않으면 요청을 중단합니다.">타임아웃(초)
+				<input type="number" min={1} max={600} step={1} value={draft.timeoutMs / 1000} aria-label="타임아웃(초)"
+					onChange={e => setDraft(d => ({ ...d, timeoutMs: Math.round(Number(e.target.value) * 1000) || d.timeoutMs }))} />
 			</label>
 		</PopFrame>
 	);
@@ -649,7 +700,7 @@ function CookiePop({ cookies, url, onClose }: { cookies: ApiCookie[]; url: strin
 	};
 	return (
 		<PopFrame title={`쿠키 관리 (${cookies.length})`} icon="key" onClose={onClose} foot={<>
-			<span className="api-test-item-sub">모든 화면의 Test 탭이 공유하며 VS Code를 닫으면 초기화됩니다.</span>
+			<span className="api-test-item-sub">모든 화면의 API 탭이 공유하며 VS Code를 닫으면 초기화됩니다.</span>
 			<span className="api-test-spacer" />
 			<button type="button" className="btn btn-secondary" disabled={!cookies.length} onClick={() => post({ type: 'apiSetCookies', clear: true })}><span className="codicon codicon-clear-all" aria-hidden="true" />전체 비우기</button>
 		</>}>

@@ -1,4 +1,4 @@
-// Test 탭 Body(요청·응답)용 CodeMirror 편집기: JSON·XML 문법 색, 들여쓰기 안내선(indentGuides), Tab/Shift+Tab 들여쓰기, 코드 테마 연동
+// API 탭 Body(요청·응답)용 CodeMirror 편집기: JSON·XML 문법 색, 들여쓰기 안내선(indentGuides), Tab/Shift+Tab 들여쓰기, 코드 테마 연동
 import { useEffect, useRef } from 'react';
 import { EditorView, basicSetup } from 'codemirror';
 import { Compartment, EditorSelection, EditorState, Prec, countColumn, type Extension } from '@codemirror/state';
@@ -136,6 +136,7 @@ export function ApiCodeEditor({ value, lang, placeholder, readOnly = false, aria
 	const host = useRef<HTMLDivElement>(null);
 	const viewRef = useRef<EditorView>(undefined);
 	const onChangeRef = useRef(onChange);
+	const external = useRef(false);
 	const themeRef = useRef(codeTheme);
 	const initial = useRef({ value, lang, placeholder, readOnly, ariaLabel, wordWrap });
 	const comps = useRef({
@@ -171,7 +172,8 @@ export function ApiCodeEditor({ value, lang, placeholder, readOnly = false, aria
 					: [editKeys, EditorView.domEventObservers({
 						keydown: e => { if (isModKey(e, 'z') || isModKey(e, 'y')) { e.stopPropagation(); } },
 					}), EditorView.updateListener.of(u => {
-						if (u.docChanged) { onChangeRef.current?.(u.state.doc.toString()); }
+						// 바깥 값(다른 요청을 열 때)을 넣은 변경은 사용자 입력이 아니다 → 알리면 고친 것으로 잡힌다
+						if (u.docChanged && !external.current) { onChangeRef.current?.(u.state.doc.toString()); }
 					})]),
 			],
 		});
@@ -192,7 +194,8 @@ export function ApiCodeEditor({ value, lang, placeholder, readOnly = false, aria
 	useEffect(() => {
 		const view = viewRef.current;
 		if (!view || value === view.state.doc.toString()) { return; }
-		view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: value } });
+		external.current = true;
+		try { view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: value } }); } finally { external.current = false; }
 	}, [value]);
 
 	useEffect(() => {
