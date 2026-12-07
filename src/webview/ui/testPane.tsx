@@ -474,7 +474,7 @@ export function TestPane({ root, script }: { root?: XmlNode; script?: string }) 
 										: response ? <>
 											<span className={clsx('api-test-status', statusClass(response.status))}>{response.status} {response.statusText}</span>
 											<span className="api-test-meta" title="걸린 시간">{response.timeMs} ms</span>
-											<span className="api-test-meta" title="읽은 응답 크기">{response.truncated && '≥ '}{formatBytes(response.size)}</span>
+											<span className="api-test-meta" title="읽은 응답 크기">{response.truncated && !response.fullFile && '≥ '}{formatBytes(response.size)}</span>
 											{response.redirects > 0 && <span className="api-test-meta" title={response.url}>리다이렉트 {response.redirects}회</span>}
 										</> : null}
 								</div>
@@ -591,7 +591,8 @@ function ResponseBody({ response, pretty }: { response: ApiResponse; pretty: boo
 	}
 	return (
 		<div className="api-test-res-body">
-			{response.truncated && <p className="api-test-warn"><span className="codicon codicon-warning" aria-hidden="true" />응답이 {formatBytes(MAX_BODY_BYTES)}를 넘어 앞부분만 표시합니다.</p>}
+			{response.truncated && <p className="api-test-warn"><span className="codicon codicon-warning" aria-hidden="true" />응답이 {formatBytes(MAX_BODY_BYTES)}를 넘어 앞부분만 표시합니다.
+				{response.fullFile && <button type="button" className="api-test-link" onClick={() => post({ type: 'apiOpenFull', path: response.fullFile! })}>전체 응답 열기 ({formatBytes(response.size)})</button>}</p>}
 			<ApiCodeEditor value={text} lang={lang} readOnly ariaLabel="응답 본문" />
 		</div>
 	);

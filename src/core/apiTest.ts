@@ -10,7 +10,8 @@ export const API_METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OP
 export const BODY_MODES = ['none', 'json', 'xml', 'form', 'raw'] as const;
 export type BodyMode = typeof BODY_MODES[number];
 /** 응답 본문은 이 크기(바이트)까지만 웹뷰로 보낸다 */
-export const MAX_BODY_BYTES = 2 * 1024 * 1024;
+/** 화면에 보여 줄 응답 본문 한도. 넘으면 앞부분만 보여 주고 전체는 임시 파일(ApiResponse.fullFile)로 */
+export const MAX_BODY_BYTES = 20 * 1024 * 1024;
 
 export interface KeyValue { key: string; value: string; enabled: boolean }
 /** 화면에서 쓰는 요청. URL·헤더·본문에 {{변수}}가 남아 있고 보낼 때 푼다. cookie: 직접 넣은 Cookie(있으면 Cookie Jar 대신) */
@@ -24,10 +25,10 @@ export interface ApiEnvironment { name: string; variables: ApiVariable[]; header
 export interface ApiConfig { environments: ApiEnvironment[]; active: string; timeoutMs: number }
 /** expires: 만료 시각(ms). 없으면 세션 쿠키. hostOnly: Domain 속성 없이 받아 그 호스트에만 보냄 */
 export interface ApiCookie { name: string; value: string; domain: string; path: string; hostOnly: boolean; secure: boolean; httpOnly: boolean; expires?: number }
-/** size: 받은 본문 바이트(압축 해제 후). truncated: MAX_BODY_BYTES를 넘어 앞부분만. binary: 글자가 아닌 본문이라 body가 비어 있음 */
+/** size: 받은 본문 바이트(압축 해제 후). truncated: MAX_BODY_BYTES를 넘어 앞부분만. fullFile: 그때 전체 본문을 받아 둔 임시 파일. binary: 글자가 아닌 본문이라 body가 비어 있음 */
 export interface ApiResponse {
 	status: number; statusText: string; url: string; headers: [string, string][]; setCookies: { header: string; url: string }[];
-	body: string; size: number; truncated: boolean; binary: boolean; timeMs: number; redirects: number;
+	body: string; size: number; truncated: boolean; fullFile?: string; binary: boolean; timeMs: number; redirects: number;
 }
 /** 변수를 풀어 보낼 준비를 마친 요청. missing: 값이 없는 변수 이름 */
 export interface ResolvedRequest { method: string; url: string; headers: [string, string][]; body?: string; cookie?: string; missing: string[] }

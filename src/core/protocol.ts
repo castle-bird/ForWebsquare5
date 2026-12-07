@@ -245,6 +245,8 @@ export type ToExtension =
 	| { type: 'apiSaveRequests'; requests: SavedRequest[] }
 	| { type: 'apiSetCookies'; add?: ApiCookie[]; remove?: ApiCookie[]; clear?: boolean }
 	| { type: 'apiSaveShared'; requests: SavedRequest[] }
+	/** 한도를 넘은 응답의 전체 본문(이 세션이 받아 둔 임시 파일)을 편집기로 */
+	| { type: 'apiOpenFull'; path: string }
 	/** Submission 초안을 고친 내용(Submission id → 요청). 화면별로 자동 저장 */
 	| { type: 'apiSaveEdits'; edits: Record<string, ApiRequest> };
 

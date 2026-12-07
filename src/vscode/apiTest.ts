@@ -4,6 +4,10 @@
 import * as http from 'node:http';
 import * as https from 'node:https';
 import * as zlib from 'node:zlib';
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
+import { once } from 'node:events';
 import { createHash, randomUUID } from 'node:crypto';
 import type { Readable } from 'node:stream';
 import type * as vscode from 'vscode';
@@ -14,12 +18,31 @@ import {
 import { errorMessage } from '../core/errors';
 import type { ToExtension, ToWebview } from '../core/protocol';
 
-export type ApiTestMessage = Extract<ToExtension, { type: 'apiLoad' | 'apiSend' | 'apiCancel' | 'apiSaveConfig' | 'apiSaveRequests' | 'apiSaveShared' | 'apiSaveEdits' | 'apiSetCookies' }>;
+export type ApiTestMessage = Extract<ToExtension, { type: 'apiLoad' | 'apiSend' | 'apiCancel' | 'apiSaveConfig' | 'apiSaveRequests' | 'apiSaveShared' | 'apiSaveEdits' | 'apiSetCookies' | 'apiOpenFull' }>;
 
 const CONFIG_KEY = 'for-websquare5.apiTest.config';
 /** 이 작업 공간의 비밀 값 저장 키(SecretStorage는 작업 공간 구분이 없어 작업 공간마다 임의 id) */
 const SECRET_ID_KEY = 'for-websquare5.apiTest.secretId';
 const MAX_REDIRECTS = 10;
+/** 한도를 넘은 응답을 받아 두는 파일의 상한(디스크 보호) */
+const MAX_FULL_BYTES = 512 * 1024 * 1024;
+const FULL_DIR = path.join(os.tmpdir(), 'for-websquare5-api');
+/** 이 확장이 만든 전체 응답 파일만 열어 준다(웹뷰가 보낸 아무 경로나 열지 않게) */
+const fullFiles = new Set<string>();
+
+/** 전체 응답 파일 경로. 하루 지난 것은 이때 지운다 */
+function newFullFile(type: string): string {
+	fs.mkdirSync(FULL_DIR, { recursive: true });
+	const old = Date.now() - 24 * 60 * 60 * 1000;
+	for (const name of fs.readdirSync(FULL_DIR)) {
+		const file = path.join(FULL_DIR, name);
+		try { if (fs.statSync(file).mtimeMs < old) { fs.rmSync(file); } } catch { /* 다른 창이 쓰는 중 등 */ }
+	}
+	const ext = /json/i.test(type) ? 'json' : /html/i.test(type) ? 'html' : /xml/i.test(type) ? 'xml' : 'txt';
+	const file = path.join(FULL_DIR, `response-${new Date().toISOString().replace(/\D/g, '').slice(0, 14)}-${randomUUID().slice(0, 8)}.${ext}`);
+	fullFiles.add(file);
+	return file;
+}
 
 let store: { workspace: vscode.Memento; secrets: vscode.SecretStorage } | undefined;
 const sessions = new Set<ApiTestSession>();
@@ -134,7 +157,7 @@ export class ApiTestSession {
 	private readonly running = new Map<number, AbortController>();
 	private disposed = false;
 
-	constructor(readonly screen: string, readonly post: (msg: ToWebview) => Thenable<unknown>) {
+	constructor(readonly screen: string, readonly post: (msg: ToWebview) => Thenable<unknown>, private readonly openFile?: (file: string) => void) {
 		sessions.add(this);
 	}
 
@@ -166,6 +189,9 @@ export class ApiTestSession {
 				void queued(() => saveEdits(this.screen, edits)).catch(e => this.fail('Submission 수정 내용 저장', e));
 				return true;
 			}
+			case 'apiOpenFull':
+				if (typeof msg.path === 'string' && fullFiles.has(msg.path)) { this.openFile?.(msg.path); }
+				return true;
 			case 'apiSetCookies':
 				setJar(msg.clear === true ? [] : updateCookies(jar, readCookies(msg.add), readCookies(msg.remove), Date.now()));
 				return true;
@@ -197,7 +223,7 @@ export class ApiTestSession {
 			resolved = resolveRequest(request, activeEnv(config));
 			if (resolved.missing.length) { throw new Error(`환경에 없는 변수: ${resolved.missing.join(', ')}`); }
 			const response = await executeRequest(resolved, {
-				insecure: request.insecure === true, timeoutMs: config.timeoutMs, signal: controller.signal,
+				insecure: request.insecure === true, timeoutMs: config.timeoutMs, signal: controller.signal, fullFile: newFullFile,
 				cookies: { header: (url, explicit) => cookieHeader(jar, url, Date.now(), explicit), store: (setCookies, url) => setJar(storeCookies(jar, setCookies, url, Date.now())) },
 			});
 			if (this.disposed) { return; }
@@ -229,6 +255,8 @@ interface SendOptions {
 	timeoutMs: number;
 	signal?: AbortSignal;
 	maxBytes?: number;
+	/** 한도를 넘으면 전체 본문을 받을 파일 경로(Content-Type으로 확장자). 없으면 한도에서 끊는다 */
+	fullFile?(type: string): string;
 	/** 주소마다 보낼 Cookie 헤더(explicit: 요청에 직접 넣은 값)와 받은 Set-Cookie 저장 */
 	cookies: { header(url: string, explicit?: string): string; store(setCookies: string[], url: string): void };
 }
@@ -294,11 +322,11 @@ export async function executeRequest(req: ResolvedRequest, options: SendOptions)
 				}
 			}
 			const type = String(res.headers['content-type'] ?? '');
-			const read = await readBody(res, options.maxBytes ?? MAX_BODY_BYTES);
+			const read = await readBody(res, options.maxBytes ?? MAX_BODY_BYTES, options.fullFile && (() => options.fullFile!(type)));
 			const binary = !!type && !TEXT_TYPE.test(type) && read.bytes.length > 0;
 			return {
 				status: res.statusCode ?? 0, statusText: res.statusMessage ?? '', url, setCookies, redirects,
-				headers: pairs(res.rawHeaders), body: binary ? '' : decodeText(read.bytes, type, read.truncated), size: read.size, truncated: read.truncated, binary,
+				headers: pairs(res.rawHeaders), body: binary ? '' : decodeText(read.bytes, type, read.truncated), size: read.size, truncated: read.truncated, fullFile: read.file, binary,
 				timeMs: Math.round(performance.now() - started),
 			};
 		}
@@ -331,8 +359,8 @@ function requestOnce(url: URL, method: string, headers: [string, string][], body
 	});
 }
 
-/** 압축을 풀며 읽다가 한도를 넘으면 응답을 닫는다 */
-async function readBody(res: http.IncomingMessage, maxBytes: number): Promise<{ bytes: Buffer; size: number; truncated: boolean }> {
+/** 압축을 풀며 읽다가 한도를 넘으면 앞부분만 남긴다. fullFile이 있으면 전체를 그 파일에 이어 받고(MAX_FULL_BYTES까지), 없으면 응답을 닫는다 */
+async function readBody(res: http.IncomingMessage, maxBytes: number, fullFile?: () => string): Promise<{ bytes: Buffer; size: number; truncated: boolean; file?: string }> {
 	const encoding = String(res.headers['content-encoding'] ?? '').trim().toLowerCase();
 	const stream: Readable = encoding === 'gzip' || encoding === 'x-gzip' ? res.pipe(zlib.createGunzip())
 		: encoding === 'deflate' ? res.pipe(zlib.createInflate()) : encoding === 'br' ? res.pipe(zlib.createBrotliDecompress()) : res;
@@ -344,8 +372,21 @@ async function readBody(res: http.IncomingMessage, maxBytes: number): Promise<{ 
 			const remaining = maxBytes - size;
 			size += chunk.length;
 			if (chunk.length > remaining) {
-				chunks.push(Buffer.from(chunk.subarray(0, remaining)));
-				return { bytes: Buffer.concat(chunks), size, truncated: true };
+				const head = Buffer.concat([...chunks, chunk.subarray(0, remaining)]);
+				const file = fullFile?.();
+				if (!file) { return { bytes: head, size, truncated: true }; }
+				const out = fs.createWriteStream(file);
+				const write = async (data: Buffer) => { if (!out.write(data)) { await once(out, 'drain'); } };
+				for (const c of chunks) { await write(c); }
+				await write(chunk);
+				for await (const rest of stream as AsyncIterable<Buffer>) {
+					if (size + rest.length > MAX_FULL_BYTES) { break; }
+					size += rest.length;
+					await write(rest);
+				}
+				out.end();
+				await once(out, 'close');
+				return { bytes: head, size, truncated: true, file };
 			}
 			chunks.push(chunk);
 		}

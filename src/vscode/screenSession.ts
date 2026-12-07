@@ -109,7 +109,7 @@ export class ScreenSession {
 		this.udcs = loadUdcs();
 		this.links = new LinkedFiles(document, this.post);
 		this.usedTables = new UsedTablesStore(document.uri, host.workspaceState, vscode.Uri.joinPath(host.tablesFolder, 'used-tables'), this.post);
-		this.apiTest = new ApiTestSession(document.uri.fsPath, this.post);
+		this.apiTest = new ApiTestSession(document.uri.fsPath, this.post, file => void vscode.window.showTextDocument(vscode.Uri.file(file), { preview: false }));
 		this.xmlBlame = blameFeed(() => this.sendBlame());
 		// 공통 JS(config.xml engine module)·프로젝트 CSS·config.xml이 바뀌면 다시 읽어 캔버스·미리보기·자동완성에 즉시 반영한다
 		const resourceWatcher = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(vscode.Uri.file(webRoot), '{**/*.js,**/*.css,websquare/config.xml}'));

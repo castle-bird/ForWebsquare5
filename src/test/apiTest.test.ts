@@ -2,6 +2,9 @@ import * as assert from 'assert';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { gzipSync } from 'node:zlib';
+import { readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import {
 	cookieHeader, dataCollections, insertDataCollection, isTlsCertError, parseCurl, prettyBody, prettyJson, prettyXml, queryParams, readConfig, resolveRequest, storeCookies, submissionDrafts, substitute, withBodyMode, withParams,
 	type ApiCookie, type ApiRequest,
@@ -315,6 +318,13 @@ suite('API 테스트(API 탭)', () => {
 			const cookies = { header: () => '', store: () => undefined };
 			const big = await executeRequest({ method: 'GET', url: `${origin}/big`, headers: [], missing: [] }, { insecure: false, timeoutMs: 3000, maxBytes: 1000, cookies });
 			assert.deepStrictEqual([big.body.length, big.size, big.truncated, big.binary], [1000, 5000, true, false]);
+			// 한도를 넘으면 화면엔 앞부분, 전체는 파일로
+			const file = join(tmpdir(), `api-full-${process.pid}.txt`);
+			const full = await executeRequest({ method: 'GET', url: `${origin}/big`, headers: [], missing: [] }, { insecure: false, timeoutMs: 3000, maxBytes: 1000, fullFile: () => file, cookies });
+			try {
+				assert.deepStrictEqual([full.body.length, full.size, full.truncated, full.fullFile], [1000, 5000, true, file]);
+				assert.strictEqual(readFileSync(file, 'utf8').length, 5000, '전체 본문을 파일에');
+			} finally { rmSync(file, { force: true }); }
 			await assert.rejects(executeRequest({ method: 'GET', url: `${origin}/slow`, headers: [], missing: [] }, { insecure: false, timeoutMs: 1000, cookies }), /타임아웃\(1초\)/);
 			const controller = new AbortController();
 			const entered = new Promise<void>(resolve => { observeRequest = resolve; });
