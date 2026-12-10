@@ -309,10 +309,12 @@ function App() {
 		if (submissionRoot) { data.reveal([submissionRoot]); }
 	});
 	const dataContext = (e: MouseEvent<HTMLDivElement>, n: XmlNode) => {
-		if (n.index !== -1 && n.index !== dataCollection?.index) { return; }
+		// 루트(dataCollection·submission 묶음)는 추가 메뉴, 나머지는 소스 보기만
+		const root = n.index === -1 || n.index === dataCollection?.index;
+		if (!root && n.start < 0) { return; }
 		e.preventDefault();
 		setSelected(n.index);
-		setDataMenu({ x: e.clientX, y: e.clientY, index: n.index });
+		setDataMenu({ x: e.clientX, y: e.clientY, index: n.index, mergeOnly: !root, source: n.start >= 0 ? n : undefined });
 	};
 	const addData = (kind: DataKind) => {
 		if (doc && dataMenu && dataCollection) {

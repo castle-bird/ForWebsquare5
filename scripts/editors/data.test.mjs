@@ -79,8 +79,8 @@ export default async function ({ page }) {
 	await collection.click({ button: 'right' });
 	await page.waitForSelector('.context-menu');
 		assert.deepEqual(await page.$$eval('.context-menu button', buttons => buttons.map(b => b.textContent)),
-			['DataList 추가', 'DataMap 추가', 'LinkedDataList 추가', 'AliasDataList 추가', 'AliasDataMap 추가']);
-		await page.$eval('.context-menu button', button => button.click());
+			['소스 보기F12', 'DataList 추가', 'DataMap 추가', 'LinkedDataList 추가', 'AliasDataList 추가', 'AliasDataMap 추가']);
+		await page.evaluate(() => [...document.querySelectorAll('.context-menu button')].find(b => b.textContent === 'DataList 추가').click());
 		assert.deepEqual(await page.evaluate(() => window.sent.find(m => m.type === 'addData')),
 			{ type: 'addData', version: 1, index: 6, kind: 'dataList' });
 		console.log('Data: 우클릭 메뉴 → DataList 추가 요청 passed');
@@ -156,6 +156,13 @@ export default async function ({ page }) {
 		assert.deepEqual(await page.evaluate(() => window.sent.find(m => m.type === 'editDataFields').fields.map(f => f.id)), ['col1', 'customer']);
 		await page.evaluate(() => window.send({ type: 'popupAck', popup: window.sent.findLast(m => m.type === 'editDataFields').popup, ok: true }));
 		await page.waitForFunction(() => !document.querySelector('.data-editor'));
+		// 루트가 아닌 Data 노드 우클릭: 소스 보기만 → Source 탭에서 그 태그를 고름
+		await (await page.$('.pane .tree-row .id')).click({ button: 'right' });
+		await page.waitForSelector('.context-menu');
+		assert.deepEqual(await page.$$eval('.context-menu button', buttons => buttons.map(b => b.textContent)), ['소스 보기F12'], 'DataList 우클릭: 소스 보기');
+		await page.$eval('.context-menu button', button => button.click());
+		await page.waitForFunction(() => String(window.getSelection()).startsWith('<ws:dataList id="dataList1"'));
+		await page.evaluate(() => window.tab('Design').click());
 		await page.$eval('.pane .tree-row .id', id => id.closest('.tree-row').dispatchEvent(new MouseEvent('dblclick', { bubbles: true })));
 		await page.waitForSelector('.data-editor[open]');
 		// 행이 늘어 세로 스크롤바가 생겨도 가로 스크롤은 안 생긴다: 열 합계 ≈ 표 폭인 팝업 폭(650px)에서 스크롤바(위 10px, VS Code 웹뷰와 같음)만큼 넘치던 것.

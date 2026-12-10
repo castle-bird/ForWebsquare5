@@ -206,7 +206,7 @@ export function Canvas({ body, dataCollection, defs, udcs, projectUdcs, sheets, 
 						}
 					}}
 					// 열 너비 끌기(머리 칸 오른쪽 끝)가 먼저, 아니면 칸 범위 고르기
-					onPointerDown={e => { columnResize.onPointerDown(e); cellRange.onPointerDown(e); }}
+					onPointerDown={e => { releaseFocus(e.target); columnResize.onPointerDown(e); cellRange.onPointerDown(e); }}
 					onPointerMove={e => { columnResize.onPointerMove(e); cellRange.onPointerMove(e); }}
 					onPointerUp={e => { columnResize.onPointerUp(e); cellRange.onPointerUp(); }}
 					onPointerCancel={() => { columnResize.onPointerCancel(); cellRange.onPointerUp(); }}
@@ -367,6 +367,17 @@ const moveName = (n: XmlNode, defs: ComponentDef[]) => {
 	const text = textTarget(n, defOf(n, defs))?.value?.trim();
 	return [text, n.attrs.id ? `#${n.attrs.id}` : defOf(n, defs)?.display ?? localName(n.tag)].filter(Boolean).join(' ');
 };
+
+/**
+ * 그리드 칸 누르기·열 너비 끌기는 기본 동작을 막아 포커스가 그대로 남는다 → 열린 입력칸(속성 창·칸 편집 상자)을 먼저 놓아
+ * blur 반영이 돌게 한다(Enter 없이 다른 칸을 눌러도 반영). 편집 상자 안을 누를 때는 그대로
+ */
+function releaseFocus(target: EventTarget) {
+	if ((target as Element).closest?.('.edit, .edit-wrap')) { return; }
+	let el = document.activeElement;
+	while (el?.shadowRoot?.activeElement) { el = el.shadowRoot.activeElement; }
+	if (el instanceof HTMLElement && el.matches('input, textarea, select')) { el.blur(); }
+}
 
 const label = (n: XmlNode, def?: ComponentDef) => [def?.display || localName(n.tag), n.attrs.id && `#${n.attrs.id}`, classLabel(n)].filter(Boolean).join(' ');
 

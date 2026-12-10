@@ -670,6 +670,13 @@ export default async function ({ page, pickProperty, clickTab }) {
 		assert.deepEqual(await page.evaluate(() => window.sent.find(m => m.type === 'setAttr')?.also),
 			[{ name: 'class', value: 'num' }, { name: 'inputType', value: 'checkbox' }, { name: 'maxLength', value: '10' }], '적용 버튼: 바뀐 속성만 한 편집으로');
 		assert.equal(await page.evaluate(() => !!document.querySelector('.canvas-host').shadowRoot.querySelector('.edit-wrap')), false, '적용하면 닫힘');
+		// 다른 칸 누르기: 칸 누르기는 기본 동작을 막아 포커스가 안 옮겨 가도 Enter 없이 반영
+		await page.evaluate(() => { window.sent.length = 0; document.querySelector('.canvas-host').shadowRoot.querySelector('.w2grid thead th').dispatchEvent(new MouseEvent('dblclick', { bubbles: true, composed: true })); });
+		await page.waitForFunction(() => document.querySelector('.canvas-host').shadowRoot.querySelector('.edit-fields'), {timeout: 3000});
+		await (await cellField('class')).click(); await page.keyboard.type('hd');
+		await page.evaluate(() => document.querySelector('.canvas-host').shadowRoot.querySelector('.w2grid tbody td').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, composed: true, cancelable: true, button: 0, isPrimary: true })));
+		await page.waitForFunction(() => window.sent.some(m => m.type === 'setAttr'), {timeout: 3000}).catch(() => assert.fail('다른 칸을 눌러도 반영 안 됨'));
+		assert.deepEqual(await page.evaluate(() => window.sent.find(m => m.type === 'setAttr').also), [{ name: 'class', value: 'hd' }], '다른 칸 누르기: Enter 없이 반영');
 		// 편집 상자 너비: 좁은 칸은 400, 넓은 칸(width 900)도 480까지만
 		const wrapWidth = () => page.evaluate(() => document.querySelector('.canvas-host').shadowRoot.querySelector('.edit-wrap')?.getBoundingClientRect().width);
 		for (const [cellWidth, expected] of [[70, 400], [900, 480]]) {
