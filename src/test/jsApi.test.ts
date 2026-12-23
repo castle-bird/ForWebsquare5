@@ -48,6 +48,28 @@ suite('JS API extraction', () => {
 		assert.equal(items[3].description, '전역 도우미');
 	});
 
+	test('IIFE 지역 함수·변수와 WebSquare externalJS·축소(*.min.js) 모듈은 제외함', () => {
+		const iife = [
+			'(function() {',
+			'  function helper(x) { return x; }',
+			'  var local = { sub() {} };',
+			'  local.fn = function() {};',
+			'  com.win.open = function(id) { return helper(id); };',
+			'  window.gfn_init = function() {};',
+			'})();',
+		].join('\n');
+		const items = extractModuleApis([
+			{ path: '/js/common.js', text: iife },
+			{ path: '/websquare/_websquare_/externalJS/lib/lib.js', text: 'function extFn() {}' },
+			{ path: '/ctx/websquare/externalJS/ext.js', text: 'function ext2() {}' },
+			{ path: '/js/vendor.min.js', text: 'function minFn() {}' },
+		]);
+		assert.deepStrictEqual(items.map(i => [i.scope, i.name]), [
+			['com.win', 'open'],
+			['', 'gfn_init'],
+		]);
+	});
+
 	test('문법 오류가 있는 공통 JS도 acorn-loose로 복구해 파싱함', () => {
 		const broken = '/** 날짜 변환 */\ncom.util.fmt = function(d) { return d; };\nfunction broken( {';
 		const items = extractModuleApis([{ path: '/js/broken.js', text: broken }]);

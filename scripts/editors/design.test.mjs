@@ -199,6 +199,28 @@ export default async function ({ page, pickProperty, clickTab }) {
 			assert.ok(Math.abs(heights[0] - heights[1]) <= 1 && heights[0] >= 40, `배율 ${scale}: ${heights}`);
 		}
 		await page.evaluate(() => { document.querySelector('.canvas-host').shadowRoot.querySelector('.wse-zoom').style.transform = ''; });
+		// 다단 헤더 + CSS .gridHeaderTableDefault { height: 30px }: 1행 높이(30px)가 2행으로 쪼개지지 않고 각 행 30px(총 60px)
+		await page.evaluate(async () => {
+			window.send({ type: 'styles', css: ['.w2grid .gridHeaderTableDefault { height: 30px; } .w2grid th { font: 12px/14px sans-serif; padding: 0; border: 1px solid #ccc; }'] });
+			const text = '<html xmlns:w2="urn:test"><body><w2:gridView rowNumVisible="true"><w2:header><w2:row><w2:column rowSpan="2" value="A"/><w2:column colSpan="2" value="B"/></w2:row><w2:row><w2:column value="B1"/><w2:column value="B2"/></w2:row></w2:header><w2:gBody><w2:row><w2:column/><w2:column/><w2:column/></w2:row></w2:gBody></w2:gridView></body></html>';
+			const root = window.parseXml(text);
+			root.children[0].children[0].def = 2;
+			window.send({ type: 'document', version: 9201, text, root, script: { text: '' } });
+			await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+		});
+		const splitHeights = await page.evaluate(() => [...document.querySelector('.canvas-host').shadowRoot.querySelectorAll('.w2grid thead tr')].map(r => r.offsetHeight));
+		assert.ok(splitHeights[0] >= 30 && splitHeights[1] >= 30, `CSS 단일 헤더 높이가 2행으로 쪼개지지 않음: ${splitHeights}`);
+		// 다단 헤더 XML <w2:row style="height:..."> 명시 높이는 행별로 보존
+		await page.evaluate(async () => {
+			window.send({ type: 'styles', css: [] });
+			const text = '<html xmlns:w2="urn:test"><body><w2:gridView><w2:header><w2:row style="height:34px"><w2:column value="A"/></w2:row><w2:row style="height:24px"><w2:column value="B"/></w2:row></w2:header></w2:gridView></body></html>';
+			const root = window.parseXml(text);
+			root.children[0].children[0].def = 2;
+			window.send({ type: 'document', version: 9202, text, root, script: { text: '' } });
+			await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+		});
+		const rowHeights = await page.evaluate(() => [...document.querySelector('.canvas-host').shadowRoot.querySelectorAll('.w2grid thead tr')].map(r => r.offsetHeight));
+		assert.ok(rowHeights[0] >= 34 && rowHeights[1] >= 24 && rowHeights[0] > rowHeights[1], `XML row 높이를 행별로 유지: ${rowHeights}`);
 		// inputType 아이콘: 스킨에 없는 타입은 codicon, radio는 실제 입력 모양, select는 스킨 클래스만
 		await page.evaluate(() => {
 			const text = '<html xmlns:w2="urn:test"><body><w2:gridView id="grd"><w2:gBody id="b"><w2:row id="r"><w2:column id="a" inputType="link"/><w2:column id="c" inputType="radio"/><w2:column id="d" inputType="select"/><w2:column id="e" inputType="secret"/></w2:row></w2:gBody></w2:gridView></body></html>';

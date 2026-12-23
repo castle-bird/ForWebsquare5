@@ -250,62 +250,13 @@ const commandArgs = (uri: vscode.Uri, range: vscode.Range) => [
 	uri.toString(), range.start.line, range.start.character, range.end.line, range.end.character,
 ] as const;
 
-/** VS Code 편집기에서도 같은 이동·아이콘·호버·CodeLens. 연결 탭은 links.ts가 직접 먼저 묻는다 */
+/** VS Code 편집기에서도 같은 이동·호버·CodeLens. 연결 탭은 links.ts가 직접 먼저 묻는다(줄 옆 M 아이콘은 VS Code API에서 클릭이 안 돼 연결 탭에만 표시) */
 export function registerMapperLink(context: vscode.ExtensionContext) {
 	const selector: vscode.DocumentSelector = [{ language: 'java' }, { language: 'xml' }];
 	const lensChanged = new vscode.EventEmitter<void>();
-	const icon = (name: string) => vscode.Uri.joinPath(context.extensionUri, 'media', 'icons', name);
-	const toXmlDeco = vscode.window.createTextEditorDecorationType({
-		light: { gutterIconPath: icon('mapper-xml-light.svg') },
-		dark: { gutterIconPath: icon('mapper-xml-dark.svg') },
-		gutterIconSize: '85%',
-	});
-	const toJavaDeco = vscode.window.createTextEditorDecorationType({
-		light: { gutterIconPath: icon('mapper-java-light.svg') },
-		dark: { gutterIconPath: icon('mapper-java-dark.svg') },
-		gutterIconSize: '85%',
-	});
-
-	const timers = new Map<string, NodeJS.Timeout>();
-	const updateEditor = async (editor: vscode.TextEditor) => {
-		const doc = editor.document;
-		const ext = path.extname(doc.uri.path).toLowerCase();
-		if (ext !== '.java' && ext !== '.xml') { return; }
-		const version = doc.version;
-		const marks = await resolveMapperLinks(doc).catch(() => []);
-		if (editor.document !== doc || doc.version !== version) { return; }
-		const xmlRanges: vscode.Range[] = [], javaRanges: vscode.Range[] = [];
-		const seen = new Set<number>();
-		for (const m of marks) {
-			if (seen.has(m.line)) { continue; }
-			seen.add(m.line);
-			const r = new vscode.Range(m.line, 0, m.line, 0);
-			(m.direction === 'xml' ? xmlRanges : javaRanges).push(r);
-		}
-		editor.setDecorations(toXmlDeco, xmlRanges);
-		editor.setDecorations(toJavaDeco, javaRanges);
-	};
-	const scheduleEditor = (editor: vscode.TextEditor, delay = 250) => {
-		const key = editor.document.uri.toString();
-		clearTimeout(timers.get(key));
-		if (delay === 0) {
-			timers.delete(key);
-			void updateEditor(editor);
-			return;
-		}
-		timers.set(key, setTimeout(() => { timers.delete(key); void updateEditor(editor); }, delay));
-	};
-	const refreshVisible = (delay = 0) => {
-		for (const editor of vscode.window.visibleTextEditors) {
-			scheduleEditor(editor, delay);
-		}
-		lensChanged.fire();
-	};
-	refreshVisible(0);
 
 	context.subscriptions.push(
-		toXmlDeco, toJavaDeco, lensChanged,
-		{ dispose: () => { timers.forEach(t => clearTimeout(t)); timers.clear(); } },
+		lensChanged,
 		vscode.commands.registerCommand(OPEN_CMD, async (uriStr: unknown, line: unknown, ch: unknown, endLine?: unknown, endCh?: unknown) => {
 			if (typeof uriStr !== 'string' || typeof line !== 'number' || typeof ch !== 'number') { return; }
 			const start = new vscode.Position(line, ch);
@@ -352,7 +303,6 @@ export function registerMapperLink(context: vscode.ExtensionContext) {
 				return lenses;
 			},
 		}),
-		vscode.window.onDidChangeVisibleTextEditors(editors => editors.forEach(e => scheduleEditor(e, 0))),
 		vscode.workspace.onDidChangeTextDocument(e => {
 			const ext = path.extname(e.document.uri.path).toLowerCase();
 			if (ext !== '.java' && ext !== '.xml') { return; }
@@ -361,16 +311,13 @@ export function registerMapperLink(context: vscode.ExtensionContext) {
 			for (const key of [...resolvedCache.keys()]) {
 				if (key.toLowerCase().endsWith(siblingExt)) { resolvedCache.delete(key); }
 			}
-			for (const editor of vscode.window.visibleTextEditors) {
-				if (editor.document === e.document) { scheduleEditor(editor, 250); }
-			}
 		}),
 		vscode.workspace.onDidSaveTextDocument(doc => {
 			const ext = path.extname(doc.uri.path).toLowerCase();
 			if (ext === '.java' || ext === '.xml') {
 				if (ext === '.xml') { namespaces.delete(doc.uri.toString()); }
 				resolvedCache.clear();
-				refreshVisible(0);
+				lensChanged.fire();
 			}
 		}),
 	);

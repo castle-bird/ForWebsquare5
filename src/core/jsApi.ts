@@ -75,6 +75,10 @@ const GLOBAL_PREFIX = /^(?:window|globalThis|self)\./;
 const HIDDEN_TAGS = new Set(['memberOf', 'memberof', 'function', 'method', 'name']);
 const MAX_OBJECT_DEPTH = 6;
 const MAX_IIFE_DEPTH = 2;
+/** WebSquare 엔진 내장 경로(`_websquare_`, `websquare/externalJS`) 또는 축소 번들(`*.min.js`)은 공통 JS API 대상에서 제외 */
+const EXTERNAL_MODULE = /(?:^|\/)(?:websquare\/)?_websquare_\/|(?:^|\/)websquare\/externalJS\/|^externalJS\/|\.min\.js(?:$|[?#])/i;
+
+export const isExternalJsModule = (filePath: string) => EXTERNAL_MODULE.test(filePath.replace(/\\/g, '/').trim());
 
 const docText = (text: string) => decodeHTML(text
 	.replace(/<br\s*\/?>[ \t]*\n?/gi, '\n')
@@ -294,28 +298,47 @@ function extractSingleModule(file: { path: string; text: string }): JsApiItem[] 
 		}
 	};
 
-	const visitStatements = (stmts: JsNode[], iifeDepth: number) => {
+	const visitStatements = (stmts: JsNode[], iifeDepth: number, locals?: ReadonlySet<string>) => {
+		// IIFE 안의 function·var·let·const 선언은 지역 기호라 전역 API가 아니다(같은 IIFE 안 대입에서도 제외)
+		const scopeLocals = iifeDepth > 0 ? new Set(locals) : undefined;
+		if (scopeLocals) {
+			for (const st of stmts) {
+				if (st.type === 'FunctionDeclaration') {
+					const id = st.id as JsNode | undefined;
+					if (id?.type === 'Identifier' && typeof id.name === 'string') { scopeLocals.add(id.name); }
+				} else if (st.type === 'VariableDeclaration') {
+					for (const decl of (st.declarations as JsNode[] | undefined) ?? []) {
+						const id = decl.id as JsNode | undefined;
+						if (id?.type === 'Identifier' && typeof id.name === 'string') { scopeLocals.add(id.name); }
+					}
+				}
+			}
+		}
 		for (const st of stmts) {
 			if (st.type === 'FunctionDeclaration') {
-				const id = st.id as JsNode | undefined;
-				if (id?.type === 'Identifier' && typeof id.name === 'string') {
-					emit('', id.name, st, docBefore(text, docs, st.start), id);
+				if (iifeDepth === 0) {
+					const id = st.id as JsNode | undefined;
+					if (id?.type === 'Identifier' && typeof id.name === 'string') {
+						emit('', id.name, st, docBefore(text, docs, st.start), id);
+					}
 				}
 				continue;
 			}
 			if (st.type === 'VariableDeclaration') {
-				const decls = (st.declarations as JsNode[] | undefined) ?? [];
-				const stDoc = docBefore(text, docs, st.start);
-				decls.forEach((decl, idx) => {
-					const id = decl.id as JsNode | undefined, init = decl.init as JsNode | undefined;
-					if (id?.type !== 'Identifier' || typeof id.name !== 'string' || !init) { return; }
-					const rawDoc = docBefore(text, docs, decl.start) ?? (idx === 0 ? stDoc : undefined);
-					if (init.type === 'ObjectExpression') {
-						if (((init.properties as JsNode[] | undefined)?.length ?? 0) > 0) { visitObject(id.name, init, 1); }
-					} else if (isFunctionNode(init)) {
-						emit('', id.name, init, rawDoc, id);
-					}
-				});
+				if (iifeDepth === 0) {
+					const decls = (st.declarations as JsNode[] | undefined) ?? [];
+					const stDoc = docBefore(text, docs, st.start);
+					decls.forEach((decl, idx) => {
+						const id = decl.id as JsNode | undefined, init = decl.init as JsNode | undefined;
+						if (id?.type !== 'Identifier' || typeof id.name !== 'string' || !init) { return; }
+						const rawDoc = docBefore(text, docs, decl.start) ?? (idx === 0 ? stDoc : undefined);
+						if (init.type === 'ObjectExpression') {
+							if (((init.properties as JsNode[] | undefined)?.length ?? 0) > 0) { visitObject(id.name, init, 1); }
+						} else if (isFunctionNode(init)) {
+							emit('', id.name, init, rawDoc, id);
+						}
+					});
+				}
 				continue;
 			}
 			if (st.type === 'ExpressionStatement') {
@@ -324,8 +347,10 @@ function extractSingleModule(file: { path: string; text: string }): JsApiItem[] 
 				if (expr.type === 'AssignmentExpression' && expr.operator === '=') {
 					const left = memberPath(expr.left as JsNode);
 					const right = expr.right as JsNode | undefined;
+					const explicitGlobal = !!left && GLOBAL_PREFIX.test(left.path);
 					const full = left?.path.replace(GLOBAL_PREFIX, '');
 					if (!left || !full || !VALID_PATH.test(full) || !right) { continue; }
+					if (scopeLocals && !explicitGlobal && (!full.includes('.') || scopeLocals.has(full.split('.')[0]))) { continue; }
 					const rawDoc = docBefore(text, docs, st.start);
 					if (right.type === 'ObjectExpression') {
 						if (((right.properties as JsNode[] | undefined)?.length ?? 0) > 0) { visitObject(full, right, 1); }
@@ -339,7 +364,7 @@ function extractSingleModule(file: { path: string; text: string }): JsApiItem[] 
 				}
 				if (iifeDepth < MAX_IIFE_DEPTH) {
 					const inner = iifeBody(expr);
-					if (inner) { visitStatements(inner, iifeDepth + 1); }
+					if (inner) { visitStatements(inner, iifeDepth + 1, scopeLocals); }
 				}
 			}
 		}
@@ -354,7 +379,7 @@ function extractSingleModule(file: { path: string; text: string }): JsApiItem[] 
 /** `config.xml` 공통 JS 파일 목록 전체에서 API 항목을 추출한다 */
 export function extractModuleApis(files: { path: string; text: string }[] | undefined): JsApiItem[] {
 	if (!files?.length) { return []; }
-	return files.flatMap(extractSingleModule);
+	return files.filter(f => !isExternalJsModule(f.path)).flatMap(extractSingleModule);
 }
 
 const scopeRank = (scope: string) => scope === '$p' ? 0 : scope.startsWith('WebSquare.uiplugin.') ? 2 : 1;

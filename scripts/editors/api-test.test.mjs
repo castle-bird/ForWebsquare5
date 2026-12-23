@@ -201,6 +201,8 @@ export default async function ({ page, clickTab, lastSent }) {
 	] }));
 	await page.waitForFunction(() => document.querySelector('.api-test-badge')?.textContent === '2');
 	await page.click('.api-foot-btn[aria-label="쿠키"]');
+	const cookieInputWidth = await page.$eval('.api-test-jar input[aria-label="JSESSIONID 값"]', el => el.getBoundingClientRect().width);
+	assert.ok(cookieInputWidth >= 400, `쿠키 값 입력칸은 전체 너비를 사용: ${cookieInputWidth}`);
 	await page.click('.api-test-jar button[aria-label="theme 삭제"]');
 	assert.deepEqual((await lastSent('apiSetCookies')).remove.map(c => c.name), ['theme']);
 	await page.click('.api-test-pop-head button[aria-label="닫기"]');

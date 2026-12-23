@@ -1685,13 +1685,20 @@ textarea.edit.style-value {
 .api-test-table tbody th { width: 30%; font-weight: 600; }
 .api-test-table td.api-test-item-sub { display: table-cell; }
 .api-test-cell-action { width: 24px; }
-.api-test-jar input { width: 100%; height: 24px; }
+.api-test-jar { display: flex; flex-direction: column; }
+.api-test-jar-item { display: flex; flex-direction: column; gap: 4px; padding: 7px 0; border-bottom: 1px solid var(--api-line); }
+.api-test-jar-item:first-child { padding-top: 2px; }
+.api-test-jar-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.api-test-jar-name { flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--api-mono); font-weight: 600; }
+.api-test-jar-meta { flex: 1; min-width: 0; text-align: right; }
+.api-test-jar input { width: 100%; height: 26px; box-sizing: border-box; font-family: var(--api-mono); }
 /* 환경·쿠키·cURL 팝업 */
 .api-test-pop {
 	position: absolute; z-index: 20; top: 50%; left: 50%; transform: translate(-50%, -50%); display: flex; flex-direction: column; box-sizing: border-box;
 	width: min(620px, calc(100% - 24px)); max-height: calc(100% - 24px); border-radius: 10px; border: 1px solid var(--vscode-editorWidget-border, var(--api-line));
 	background: var(--vscode-editorWidget-background, var(--vscode-sideBar-background)); box-shadow: 0 10px 28px var(--vscode-widget-shadow, rgba(0, 0, 0, .45));
 }
+.api-test-pop.wide { width: min(740px, calc(100% - 24px)); }
 .api-test-pop-head { display: flex; align-items: center; gap: 8px; padding: 10px 10px 10px 14px; border-bottom: 1px solid var(--api-line); font-weight: 600; }
 .api-test-pop-title { flex: 1; }
 .api-test-pop-body { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; overflow: auto; min-height: 0; }

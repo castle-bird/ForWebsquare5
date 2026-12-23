@@ -598,9 +598,9 @@ function ResponseBody({ response, pretty }: { response: ApiResponse; pretty: boo
 	);
 }
 
-function PopFrame({ title, icon, onClose, children, foot }: { title: string; icon: string; onClose(): void; children: ReactNode; foot?: ReactNode }) {
+function PopFrame({ title, icon, wide, onClose, children, foot }: { title: string; icon: string; wide?: boolean; onClose(): void; children: ReactNode; foot?: ReactNode }) {
 	return (
-		<div className="api-test-pop" role="dialog" aria-label={title}>
+		<div className={clsx('api-test-pop', { wide })} role="dialog" aria-label={title}>
 			<header className="api-test-pop-head"><span className={`codicon codicon-${icon}`} aria-hidden="true" /><span className="api-test-pop-title">{title}</span>
 				<button type="button" className="icon codicon codicon-close" title="닫기 (Esc)" aria-label="닫기" onClick={onClose} /></header>
 			<div className="api-test-pop-body">{children}</div>
@@ -700,28 +700,37 @@ function CookiePop({ cookies, url, onClose }: { cookies: ApiCookie[]; url: strin
 		toast(`쿠키 ${parsed.length}개를 추가했습니다.`);
 	};
 	return (
-		<PopFrame title={`쿠키 관리 (${cookies.length})`} icon="key" onClose={onClose} foot={<>
+		<PopFrame title={`쿠키 관리 (${cookies.length})`} icon="key" wide onClose={onClose} foot={<>
 			<span className="api-test-item-sub">모든 화면의 API 탭이 공유하며 VS Code를 닫으면 초기화됩니다.</span>
 			<span className="api-test-spacer" />
 			<button type="button" className="btn btn-secondary" disabled={!cookies.length} onClick={() => post({ type: 'apiSetCookies', clear: true })}><span className="codicon codicon-clear-all" aria-hidden="true" />전체 비우기</button>
 		</>}>
-			{cookies.length ? <table className="api-test-table api-test-jar"><thead><tr><th>이름</th><th>값</th><th>도메인·경로</th><th>만료</th><th /></tr></thead><tbody>
-				{cookies.map(c => (
-					<tr key={`${c.domain}${c.path}${c.name}`}>
-						<th>{c.name}</th>
-						<td><input key={c.value} defaultValue={c.value} aria-label={`${c.name} 값`} spellCheck={false}
-							onBlur={e => {
-								if (e.target.value === c.value) { return; }
-								const add = readCookies([{ ...c, value: e.target.value }]);
-								if (add.length) { post({ type: 'apiSetCookies', add }); }
-								else { e.target.value = c.value; toast('쿠키 값을 확인해 주세요.'); }
-							}} /></td>
-						<td className="api-test-item-sub">{c.hostOnly ? '' : '.'}{c.domain}{c.path}{c.secure ? ' · Secure' : ''}{c.httpOnly ? ' · HttpOnly' : ''}</td>
-						<td className="api-test-item-sub">{c.expires === undefined ? '세션' : new Date(c.expires).toLocaleString('ko-KR')}</td>
-						<td className="api-test-cell-action"><button type="button" className="icon codicon codicon-trash" title="쿠키 삭제" aria-label={`${c.name} 삭제`} onClick={() => post({ type: 'apiSetCookies', remove: [c] })} /></td>
-					</tr>
-				))}
-			</tbody></table> : <EmptyState compact icon="info">저장된 쿠키가 없습니다. 로그인 요청을 보내면 받은 쿠키가 여기에 자동으로 저장됩니다.</EmptyState>}
+			{cookies.length ? <div className="api-test-jar">
+				{cookies.map(c => {
+					const meta = [
+						`${c.hostOnly ? '' : '.'}${c.domain}${c.path}`,
+						c.secure && 'Secure',
+						c.httpOnly && 'HttpOnly',
+						c.expires === undefined ? '세션' : new Date(c.expires).toLocaleString('ko-KR'),
+					].filter(Boolean).join(' · ');
+					return (
+						<div key={`${c.domain}${c.path}${c.name}`} className="api-test-jar-item">
+							<div className="api-test-jar-head">
+								<span className="api-test-jar-name" title={c.name}>{c.name}</span>
+								<span className="api-test-item-sub api-test-jar-meta" title={meta}>{meta}</span>
+								<button type="button" className="icon codicon codicon-trash" title="쿠키 삭제" aria-label={`${c.name} 삭제`} onClick={() => post({ type: 'apiSetCookies', remove: [c] })} />
+							</div>
+							<input key={c.value} defaultValue={c.value} aria-label={`${c.name} 값`} title={c.value} spellCheck={false}
+								onBlur={e => {
+									if (e.target.value === c.value) { return; }
+									const add = readCookies([{ ...c, value: e.target.value }]);
+									if (add.length) { post({ type: 'apiSetCookies', add }); }
+									else { e.target.value = c.value; toast('쿠키 값을 확인해 주세요.'); }
+								}} />
+						</div>
+					);
+				})}
+			</div> : <EmptyState compact icon="info">저장된 쿠키가 없습니다. 로그인 요청을 보내면 받은 쿠키가 여기에 자동으로 저장됩니다.</EmptyState>}
 			<h4 className="api-test-label">쿠키 직접 추가</h4>
 			<form className="api-test-row api-test-cookie-form" onSubmit={e => { e.preventDefault(); addOne(); }}>
 				<input value={form.name} placeholder="이름" aria-label="쿠키 이름" onChange={e => setForm({ ...form, name: e.target.value })} />

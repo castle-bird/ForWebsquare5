@@ -36,6 +36,34 @@ suite('API 테스트(API 탭)', () => {
 		assert.deepStrictEqual([xml.request.bodyMode, xml.request.body], ['xml', '<payload>\n  <dlt_list>\n    <row>\n      <col1></col1>\n    </row>\n  </dlt_list>\n</payload>']);
 	});
 
+	test('rowStatusVisible="true" 그리드에 바인딩된 DataList만 JSON 생성 시 rowStatus 필드를 추가함', () => {
+		const root = parseXml(`<html xmlns="http://www.w3.org/1999/xhtml" xmlns:w2="http://www.inswave.com/websquare" xmlns:xf="http://www.w3.org/2002/xforms"><head><xf:model>
+			<w2:dataCollection>
+				<w2:dataList id="dlt_edit"><w2:columnInfo><w2:column id="col1" name="c" dataType="text"/></w2:columnInfo></w2:dataList>
+				<w2:dataList id="dlt_plain"><w2:columnInfo><w2:column id="col2" name="c" dataType="text"/></w2:columnInfo></w2:dataList>
+			</w2:dataCollection>
+			<xf:submission id="sbm_save" ref='data:json,["dlt_edit","dlt_plain"]' action="/api/save.do" method="post" mediatype="application/json"/>
+			<xf:submission id="sbm_xml" ref="data:xml,dlt_edit" action="/api/xml.do" method="post" mediatype="application/xml"/>
+		</xf:model></head><body>
+			<w2:gridView id="grd1" dataList="data:dlt_edit" rowStatusVisible="true"/>
+			<w2:gridView id="grd2" dataList="data:dlt_plain" rowStatusVisible="false"/>
+		</body></html>`);
+		const [jsonDraft, xmlDraft] = submissionDrafts(root);
+		const parsed = JSON.parse(jsonDraft.request.body);
+		assert.deepStrictEqual(parsed, {
+			dlt_edit: [{ rowStatus: '', col1: '' }],
+			dlt_plain: [{ col2: '' }],
+		});
+		assert.deepStrictEqual(Object.keys(parsed.dlt_edit[0]), ['rowStatus', 'col1'], 'rowStatus가 첫 번째 키');
+		assert.strictEqual(xmlDraft.request.body.includes('rowStatus'), false, 'XML 본문에는 rowStatus 미추가');
+
+		const { items } = dataCollections(root);
+		const inserted = JSON.parse(insertDataCollection(base, items[0]).body ?? '');
+		assert.deepStrictEqual(inserted, { dlt_edit: [{ rowStatus: '', col1: '' }] });
+		assert.deepStrictEqual(Object.keys(inserted.dlt_edit[0]), ['rowStatus', 'col1']);
+		assert.deepStrictEqual(JSON.parse(insertDataCollection(base, items[1]).body ?? ''), { dlt_plain: [{ col2: '' }] });
+	});
+
 	test('XML action이 비면 Script에서 글자 그대로 넣은 action을 쓴다(변수·이어 붙이기는 건너뜀)', () => {
 		const root = parseXml(`<html xmlns:xf="http://www.w3.org/2002/xforms"><head><xf:model>
 			<xf:submission id="sbm_a" action=""/><xf:submission id="sbm_b"/><xf:submission id="sbm_c"/><xf:submission id="sbm_d"/><xf:submission id="sbm_e" action=""/>

@@ -319,13 +319,39 @@ export interface DataCollectionItem {
 	kind: 'dataMap' | 'dataList';
 	fields: string[];
 	repeatNode?: string;
+	/** 상태 컬럼(`rowStatusVisible="true"`)이 켜진 gridView에 바인딩된 DataList인지 */
+	rowStatus?: boolean;
 }
 
 export interface SubmissionDraft { id: string; method: string; action: string; request: ApiRequest }
 
+/** `rowStatusVisible="true"`인 gridView에 바인딩된 dataList id 집합 */
+function rowStatusDataLists(root: XmlNode | undefined): Set<string> {
+	const ids = new Set<string>();
+	const walk = (node: XmlNode) => {
+		if (isWs(node, 'gridView') && node.attrs.rowStatusVisible === 'true') {
+			const id = node.attrs.dataList?.trim().replace(/^data:/, '');
+			if (id) { ids.add(id); }
+		}
+		node.children.forEach(walk);
+	};
+	if (root) { walk(root); }
+	return ids;
+}
+
+const sampleRow = (item: DataCollectionItem | undefined, withRowStatus: boolean): Record<string, string> => {
+	const row: Record<string, string> = {};
+	if (withRowStatus && item?.kind === 'dataList' && item.rowStatus) {
+		row.rowStatus = '';
+	}
+	for (const k of item?.fields ?? []) { row[k] = ''; }
+	return row;
+};
+
 /** 현재 화면 XML의 DataMap·DataList 정의 추출 */
 export function dataCollections(root: XmlNode | undefined): { baseNode?: string; items: DataCollectionItem[] } {
 	const { dataCollection } = modelParts(root);
+	const statusLists = rowStatusDataLists(root);
 	const items: DataCollectionItem[] = [];
 	for (const d of dataCollection?.children ?? []) {
 		const map = isWs(d, 'dataMap'), isList = isWs(d, 'dataList');
@@ -336,6 +362,7 @@ export function dataCollections(root: XmlNode | undefined): { baseNode?: string;
 				kind: isList ? 'dataList' : 'dataMap',
 				fields: kids(info, map ? 'key' : 'column').map(k => k.attrs.id).filter(Boolean),
 				repeatNode: d.attrs.repeatNode,
+				...isList && statusLists.has(d.attrs.id) && { rowStatus: true },
 			});
 		}
 	}
@@ -344,15 +371,14 @@ export function dataCollections(root: XmlNode | undefined): { baseNode?: string;
 
 /** 선택한 DataMap·DataList 구조를 현재 요청 Body에 반영(JSON은 기존 객체에 병합, Form은 없는 필드 추가, XML은 요소 추가) */
 export function insertDataCollection(req: ApiRequest, item: DataCollectionItem, baseNode?: string): Partial<ApiRequest> {
-	const row = Object.fromEntries(item.fields.map(k => [k, '']));
-	const value = item.kind === 'dataList' ? [row] : row;
 	if (req.bodyMode === 'form') {
 		const existing = new Set(req.form.map(f => f.key));
 		const added = item.fields.filter(k => !existing.has(k)).map(key => ({ key, value: '', enabled: true }));
 		return { form: [...req.form, ...added] };
 	}
 	if (req.bodyMode === 'xml') {
-		const snippet = xmlSample({ [item.id]: value }, baseNode, new Map([[item.id, item.repeatNode]]));
+		const xmlRow = sampleRow(item, false);
+		const snippet = xmlSample({ [item.id]: item.kind === 'dataList' ? [xmlRow] : xmlRow }, baseNode, new Map([[item.id, item.repeatNode]]));
 		const trimmed = req.body.trim();
 		const closeAt = trimmed.lastIndexOf('</');
 		if (trimmed && closeAt > 0 && trimmed.endsWith('>')) {
@@ -362,6 +388,8 @@ export function insertDataCollection(req: ApiRequest, item: DataCollectionItem, 
 		}
 		return { body: snippet };
 	}
+	const row = sampleRow(item, true);
+	const value = item.kind === 'dataList' ? [row] : row;
 	if (req.body.trim()) {
 		try {
 			const parsed: unknown = JSON.parse(req.body);
@@ -405,11 +433,14 @@ export function submissionDrafts(root: XmlNode | undefined, script = ''): Submis
 		const mediatype = (s.attrs.mediatype ?? '').trim();
 		const ref = parseDataRef(s.attrs.ref ?? '');
 		const items = ref?.items ?? [];
+		const isForm = /x-www-form-urlencoded/i.test(mediatype);
+		const isXml = /xml/i.test(mediatype) || (!mediatype && ref?.type === 'xml');
+		const isJson = method !== 'GET' && method !== 'HEAD' && !isForm && !isXml;
 		const sample: Record<string, Record<string, string> | Record<string, string>[]> = Object.create(null);
 		const flat = new Set<string>();
 		for (const item of items) {
 			const shape = shapes.get(item.id);
-			const row = Object.fromEntries((shape?.fields ?? []).map(k => [k, '']));
+			const row = sampleRow(shape, isJson);
 			shape?.fields.forEach(k => flat.add(k));
 			sample[item.key || item.id] = shape?.kind === 'dataList' ? [row] : row;
 		}
@@ -427,9 +458,9 @@ export function submissionDrafts(root: XmlNode | undefined, script = ''): Submis
 		if (!items.length) {
 			return { id: s.attrs.id, method, action, request };
 		}
-		if (/x-www-form-urlencoded/i.test(mediatype)) {
+		if (isForm) {
 			Object.assign(request, { bodyMode: 'form', form: [...flat].map(key => ({ key, value: '', enabled: true })) });
-		} else if (/xml/i.test(mediatype) || (!mediatype && ref?.type === 'xml')) {
+		} else if (isXml) {
 			const repeatNodes = new Map(items.map(item => [item.key || item.id, shapes.get(item.id)?.repeatNode]));
 			Object.assign(request, { bodyMode: 'xml', body: xmlSample(sample, baseNode, repeatNodes) });
 		} else {

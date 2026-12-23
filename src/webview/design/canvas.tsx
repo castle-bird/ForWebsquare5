@@ -7,7 +7,7 @@ import { setStyle } from '../../core/style';
 import { EditBox } from '../ui/editBox';
 import { cellForm, FORM_HEIGHT, FORM_WIDTH, formAttrs, FormFields, FormHeader, type Form } from './cellForm';
 import { matchingCssRules } from './cssRules';
-import { render, textTarget, outlineIcon, breaksToNewlines, newlinesToBreaks, fitUploadInputs, type TextTarget } from './renderers';
+import { render, textTarget, outlineIcon, breaksToNewlines, newlinesToBreaks, fitGridHeaders, fitUploadInputs, type TextTarget } from './renderers';
 import { classLabel, REF_MIME, setDragGhost } from '../ui/tree';
 import { PALETTE_MIME, readPaletteDrag, type PaletteDrag } from '../ui/palette';
 import { componentDropPosition, findPaletteDef, insertPositions } from '../../core/palette';
@@ -135,13 +135,7 @@ export function Canvas({ body, dataCollection, defs, udcs, projectUdcs, sheets, 
 		}
 	}, [selected, tree, shadow]);
 	useEffect(() => {
-		const frame = requestAnimationFrame(() => page.current?.querySelectorAll<HTMLTableSectionElement>('.w2grid thead').forEach(head => {
-			const rows = [...head.rows];
-			if (rows.length < 2) { return; }
-			rows.forEach(r => r.style.height = '');
-			const tallest = Math.max(...rows.map(r => r.offsetHeight));
-			rows.forEach(r => r.style.height = `${tallest}px`);
-		}));
+		const frame = requestAnimationFrame(() => { if (page.current) { fitGridHeaders(page.current); } });
 		return () => cancelAnimationFrame(frame);
 	}, [tree, shadow, sheets]);
 	// 엔진이 JS로 크기를 정하는 부분: 스타일시트를 붙인 위 effect 뒤에 돌아 그 CSS로 잰다

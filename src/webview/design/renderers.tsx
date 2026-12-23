@@ -288,17 +288,20 @@ function grid(n: XmlNode, className: string) {
 		<table className="gridHeaderTableDefault" style={tableStyle}>
 			{colgroup}
 			<thead className="gridHeaderTableDefault" data-wse={kid(n, 'header')?.index}>
-				{headerRows.map((r, i) => (
-					<tr key={r.index} data-wse={r.index} className={`gridHeaderStyle_${i}`}>
-						{i === 0 && rowNum && fixed('rowNumber', 'th', headerRows.length, n.attrs.rowNumHeaderValue || 'No')}
-						{i === 0 && rowStatus && fixed('rowStatus', 'th', headerRows.length, n.attrs.rowStatusHeaderValue || '상태')}
-						{columnsOf(r).map(c => cell('th', c, 'gridHeaderTDDefault gridHeaderTDDefault_data', resizeCol(c)))}
-					</tr>
-				))}
+				{headerRows.map((r, i) => {
+					const rowStyle = nodeStyle(r);
+					return (
+						<tr key={r.index} data-wse={r.index} style={rowStyle} data-wse-row-height={rowStyle?.height ? '' : undefined} className={clsx(`gridHeaderStyle_${i}`, r.attrs.class)}>
+							{i === 0 && rowNum && fixed('rowNumber', 'th', headerRows.length, n.attrs.rowNumHeaderValue || 'No')}
+							{i === 0 && rowStatus && fixed('rowStatus', 'th', headerRows.length, n.attrs.rowStatusHeaderValue || '상태')}
+							{columnsOf(r).map(c => cell('th', c, 'gridHeaderTDDefault gridHeaderTDDefault_data', resizeCol(c)))}
+						</tr>
+					);
+				})}
 			</thead>
 			<tbody data-wse={kid(n, 'gBody')?.index}>
 				{bodyRows.map((r, i) => (
-					<tr key={r.index} data-wse={r.index} className="grid_body_row">
+					<tr key={r.index} data-wse={r.index} style={nodeStyle(r)} className={clsx('grid_body_row', r.attrs.class)}>
 						{i === 0 && rowNum && fixed('rowNumber', 'td', bodyRows.length, 1)}
 						{i === 0 && rowStatus && fixed('rowStatus', 'td', bodyRows.length, '')}
 						{columnsOf(r).map(c => cell('td', c, 'gridBodyDefault gridBodyDefault_data', resizeCol(c)))}
@@ -315,11 +318,48 @@ function grid(n: XmlNode, className: string) {
 }
 
 function extraRow(r: XmlNode, className: string, rowNum: boolean, rowStatus: boolean) {
-	return <tr key={r.index} data-wse={r.index} className={className}>
+	return <tr key={r.index} data-wse={r.index} style={nodeStyle(r)} className={clsx(className, r.attrs.class)}>
 		{rowNum && <td className={className} />}
 		{rowStatus && <td className={className} />}
 		{kids(r, 'column').filter(visible).map(c => cell('td', c, className))}
 	</tr>;
+}
+
+/**
+ * 다단 그리드 헤더 높이 보정:
+ * 1) CSS `.gridHeaderTableDefault { height: ... }`나 번호 칸(`rowSpan=N`)의 단일 행 높이가 여러 행으로 쪼개지는 현상을 막기 위해
+ *    1행만 남긴 상태로 CSS 단일 헤더 행 높이를 잰다(rowSpan>1 셀의 인라인 높이는 총 높이일 수 있어 측정 중 제외).
+ * 2) XML `<w2:row style="height:...">`로 행 높이를 직접 지정한 행은 유지하고, 높이가 없는 행만 가장 큰 행 높이에 맞춘다
+ */
+export function fitGridHeaders(root: ParentNode) {
+	root.querySelectorAll<HTMLTableSectionElement>('.w2grid thead').forEach(head => {
+		const rows = [...head.rows];
+		if (rows.length < 2) { return; }
+		rows.forEach(r => {
+			if (!r.hasAttribute('data-wse-row-height')) {
+				r.style.height = '';
+			}
+		});
+		const current = rows.map(r => r.offsetHeight);
+		const hidden = rows.slice(1).map(r => {
+			const prev = r.style.display;
+			r.style.display = 'none';
+			return [r, prev] as const;
+		});
+		const spanned = [...rows[0].cells].filter(c => c.rowSpan > 1 && c.style.height).map(c => {
+			const prev = c.style.height;
+			c.style.height = '';
+			return [c, prev] as const;
+		});
+		const singleRow = rows[0].offsetHeight;
+		spanned.forEach(([c, prev]) => { c.style.height = prev; });
+		hidden.forEach(([r, prev]) => { r.style.display = prev; });
+		const tallest = Math.max(...current, singleRow);
+		rows.forEach(r => {
+			if (r.hasAttribute('data-wse-row-height')) { return; }
+			r.style.height = `${tallest}px`;
+		});
+	});
 }
 
 const INPUT_ICONS: Record<string, string> = {

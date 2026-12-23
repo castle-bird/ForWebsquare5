@@ -1,5 +1,14 @@
 # 변경 내역
 
+## 1.32.0 (2026-12-23)
+
+- **Script 탭 JS API 패널**: `websquare/config.xml`의 `<engine><module>` 중 WebSquare 엔진 내장 경로(`_websquare_`·`websquare/externalJS`)와 축소 라이브러리(`*.min.js`)를 공통 JS 목록에서 제외하고, IIFE 내부 지역 함수·변수가 `(전역)`으로 추출되던 문제를 고쳤습니다.
+- **API 탭**:
+  - `rowStatusVisible="true"`인 `gridView`에 바인딩된 `dataList`의 JSON 본문(Submission 초안·**데이터 가져오기**)을 만들 때 `"rowStatus": ""`를 맨 첫 번째 키로 자동 추가합니다.
+  - **쿠키 관리** 팝업 폭을 넓히고 쿠키당 2줄(이름·도메인·만료 / 전체 폭 값 입력칸) 배치로 바꿔 긴 토큰 값이 잘리지 않게 개선했습니다.
+- **Design 탭**: 2줄 이상 다단 그리드 헤더에서 `<w2:row style="height:...">`가 반영되지 않거나 CSS 단일 헤더 높이가 여러 행으로 쪼개져 낮게 표시되던 문제를 고쳤습니다.
+- **Mapper 연결**: VS Code 일반 편집기에서는 줄 옆 아이콘 클릭이 지원되지 않아 미동작 원형 `M` 아이콘을 제거했습니다(일반 편집기에서는 CodeLens·호버 링크·Ctrl+클릭·F12로 이동하며, 클릭되는 `M` 아이콘은 WebSquare5 연결 탭에만 표시됩니다).
+
 ## 1.31.1 (2026-12-16)
 
 - `README.md`를 개편해 로고·배지·핵심 기능 요약을 추가하고, 커뮤니티에서 제작한 IntelliJ 플러그인(`WebSquare Studio for IntelliJ`) 링크를 연결했습니다.

@@ -338,12 +338,14 @@ suite('UDC 선언', () => {
 });
 
 suite('Engine modules', () => {
-	test('config.xml <engine><module src>를 웹 루트 기준으로 읽고, 없는 파일은 failed로', async () => {
+	test('config.xml <engine><module src>를 웹 루트 기준으로 읽고, externalJS·min.js는 제외하며 없는 파일은 failed로', async () => {
 		const webRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'ws5-modules-'));
 		fs.mkdirSync(path.join(webRoot, 'websquare'));
 		fs.mkdirSync(path.join(webRoot, 'js'));
-		fs.writeFileSync(path.join(webRoot, 'websquare', 'config.xml'), '<WebSquare><engine><module src="/js/common.js"/><module src="/js/missing.js"/></engine><module src="/js/outside.js"/></WebSquare>');
+		fs.writeFileSync(path.join(webRoot, 'websquare', 'config.xml'),
+			'<WebSquare><engine><module src="/js/common.js"/><module src="/js/missing.js"/><module src="/websquare/_websquare_/externalJS/lib/lib.min.js"/><module src="/js/vendor.min.js"/></engine><module src="/js/outside.js"/></WebSquare>');
 		fs.writeFileSync(path.join(webRoot, 'js', 'common.js'), 'window.app = {};');
+		fs.writeFileSync(path.join(webRoot, 'js', 'vendor.min.js'), 'function a(){}');
 		assert.deepStrictEqual(await engineModules(webRoot), { files: [{ path: '/js/common.js', text: 'window.app = {};' }], failed: ['/js/missing.js'] });
 	});
 
