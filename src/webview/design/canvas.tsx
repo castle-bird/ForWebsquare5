@@ -18,9 +18,11 @@ import { node, pick, relRect, wseIndex } from './canvasDom';
 import { useCanvasZoom, ZOOM_STEP } from './canvasZoom';
 import { useCellRange, useColumnResize } from './gridPointer';
 import { Badges, Distances, Frame, GridHandle, HoverSpacing } from './overlay';
+import { useEditorStore } from '../store';
 
 const MOVE_MIME = 'application/x-websquare5-canvas-move';
 let renders = 0;
+let editSeq = 0;
 
 const sheet = (text: string) => {
 	const s = new CSSStyleSheet();
@@ -82,8 +84,18 @@ export function Canvas({ body, dataCollection, defs, udcs, projectUdcs, sheets, 
 	const [dragging, setDragging] = useState<number[]>([]);
 	const moving = useRef<{ index: number; body: XmlNode }>(undefined);
 	// form: 그리드 칸이면 문구 아래 입력(헤더: 너비·높이, 본문: 자주 고치는 속성). draft: 그 입력 값
-	const [editing, setEditing] = useState<{ target: TextTarget; rect: CSSProperties; form?: Form }>();
+	const [editing, setEditing] = useState<{ id: number; target: TextTarget; rect: CSSProperties; form?: Form }>();
 	const [draft, setDraft] = useState<Record<string, string>>({});
+	const remap = useEditorStore(s => s.remap);
+	// 구조 편집으로 노드 번호가 밀리면 편집 대상 번호를 따라가고, 대상이 지워졌으면 편집 상자를 닫는다
+	useEffect(() => {
+		if (!remap) { return; }
+		setEditing(cur => {
+			if (!cur) { return cur; }
+			const next = remap.to(cur.target.index);
+			return next === undefined ? undefined : next === cur.target.index ? cur : { ...cur, target: { ...cur.target, index: next } };
+		});
+	}, [remap]);
 	const changes = editing?.form ? formAttrs(editing.form, draft) : [];
 	const columnResize = useColumnResize((index, width) => { onSelect(index); onEditAttr('width', String(width)); });
 	const cellRange = useCellRange(body, page, onSelectCells);
@@ -237,7 +249,7 @@ export function Canvas({ body, dataCollection, defs, udcs, projectUdcs, sheets, 
 							// 더블클릭이 고른 글자 선택이 새로 뜬 입력 줄까지 번져 파랗게 칠해지지 않게
 							getSelection()?.removeAllRanges();
 							setDraft(form?.values ?? {});
-							setEditing({ target: t, rect: { left, top, width, height }, form });
+							setEditing({ id: ++editSeq, target: t, rect: { left, top, width, height }, form });
 						}
 					}}
 					onDragStart={e => {
@@ -295,7 +307,7 @@ export function Canvas({ body, dataCollection, defs, udcs, projectUdcs, sheets, 
 					onMouseLeave={() => { setHover(undefined); keepHoverGrid(undefined); }}>
 					{canvasContent}
 					{editing && (
-						<EditBox key={editing.target.index} style={editing.rect} value={editValue(editing)}
+						<EditBox key={editing.id} style={editing.rect} value={editValue(editing)}
 							header={editing.form && <FormHeader form={editing.form} />}
 							footer={editing.form && <FormFields form={editing.form} values={draft} onChange={setDraft} />}
 							status={changes.length > 0 && `바꾼 속성 ${changes.length}`}

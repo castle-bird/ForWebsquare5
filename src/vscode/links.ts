@@ -289,6 +289,7 @@ export class LinkedFiles {
 			await this.post({ type: 'mapperLinks', target: linkTarget(kind), version: 0, items: [] });
 		}
 		for (const tab of tabs) {
+			if (this.disposed) { break; }
 			const file = saved[tab.id];
 			if (file && !this.links.has(tab.id)) {
 				this.add(tab, vscode.Uri.file(file));
@@ -296,7 +297,9 @@ export class LinkedFiles {
 			}
 			await this.send(tab.id);
 		}
-		await Promise.all([...this.links.keys()].map(kind => (fresh || added.has(kind)) && this.sendBase(kind, true)));
+		if (!this.disposed) {
+			await Promise.all([...this.links.keys()].map(kind => (fresh || added.has(kind)) && this.sendBase(kind, true)));
+		}
 		await settleChanges(dropped);
 	}
 
@@ -384,6 +387,9 @@ export class LinkedFiles {
 		} catch {
 			return undefined;
 		}
+		if (this.disposed || this.links.get(kind) !== link) {
+			return undefined;
+		}
 		const changedOnDisk = !!link.known && link.known.text !== doc.getText();
 		link.offset = link.known ? link.known.version - doc.version + (changedOnDisk ? 1 : 0) : 0;
 		link.doc = doc;
@@ -418,6 +424,9 @@ export class LinkedFiles {
 		}
 		const text = doc.getText();
 		await this.post({ type: 'linked', kind, path: shown, text, version: this.versionOf(link, doc), dirty: doc.isDirty });
+		if (this.disposed || this.links.get(kind) !== link) {
+			return;
+		}
 		// 내용이 바뀔 때마다 불리므로 입력이 멈춘 뒤에
 		this.scheduleBlame(undefined, kind);
 		await this.sendSchema(kind, link, text);

@@ -581,11 +581,16 @@ function BodyEditor({ req, dataItems, baseNode, onChange }: {
 
 function ResponseBody({ response, pretty }: { response: ApiResponse; pretty: boolean }) {
 	const type = headerOf(response, 'content-type');
-	const text = useMemo(() => pretty ? prettyBody(response.body, type) : response.body, [pretty, response.body, type]);
+	const isJsonType = /json/i.test(type);
+	const isXmlType = !isJsonType && /xml|html/i.test(type);
+	const text = useMemo(() => response.binary ? '' : pretty ? prettyBody(response.body, type) : response.body, [pretty, response.binary, response.body, type]);
 	const isJson = useMemo(() => {
+		if (response.binary || isJsonType) { return isJsonType; }
+		const head = response.body.trimStart()[0];
+		if (!head || head === '<' || response.body.length > 256 * 1024) { return false; }
 		try { JSON.parse(response.body); return true; } catch { return false; }
-	}, [response.body]);
-	const lang: ApiCodeLang = isJson || /json/i.test(type) ? 'json' : /xml|html/i.test(type) || response.body.trimStart().startsWith('<') ? 'xml' : 'raw';
+	}, [isJsonType, response.binary, response.body]);
+	const lang: ApiCodeLang = isJson ? 'json' : isXmlType || response.body.trimStart().startsWith('<') ? 'xml' : 'raw';
 	if (response.binary) {
 		return <EmptyState icon="file-binary">글자가 아닌 응답({type || '형식 모름'})이라 본문을 표시하지 않습니다.</EmptyState>;
 	}

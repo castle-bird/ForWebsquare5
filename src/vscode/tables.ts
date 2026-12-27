@@ -34,7 +34,7 @@ export class UsedTablesStore {
 			case 'loadUsedTables': this.queueLoad(); return true;
 			case 'chooseTablesFolder': void this.choose(msg.pick); return true;
 			case 'saveUsedTables': {
-				this.saving = this.saving.then(() => this.save(msg.data)).catch(e => this.post({ type: 'usedTables', ...this.where(), error: `저장 실패: ${errorMessage(e)}` }));
+				this.saving = this.saving.then(() => this.save(msg.data, msg.folder)).catch(e => this.post({ type: 'usedTables', ...this.where(), error: `저장 실패: ${errorMessage(e)}` }));
 				return true;
 			}
 			case 'saveTablesImage': void this.saveImage(msg.dataUrl).catch(e => vscode.window.showErrorMessage(`이미지 저장 실패: ${errorMessage(e)}`)); return true;
@@ -91,13 +91,20 @@ export class UsedTablesStore {
 		void vscode.window.showInformationMessage(`ERD 이미지를 저장했습니다: ${path.basename(uri.fsPath)}`);
 	}
 
-	private async save(data: unknown): Promise<void> {
-		const { file } = this.where();
-		if (!file) { return; }
+	private async save(data: unknown, folder?: string): Promise<void> {
+		const where = this.where();
+		const { file } = where;
+		if (!file || (folder !== undefined && folder !== where.folder)) { return; }
 		await fs.mkdir(path.dirname(file), { recursive: true });
 		const text = JSON.stringify(readUsedTables(data), null, '\t') + '\n';
+		const prev = this.known;
 		this.known = text;
-		await fs.writeFile(file, text, 'utf8');
+		try {
+			await fs.writeFile(file, text, 'utf8');
+		} catch (e) {
+			if (this.known === text) { this.known = prev; }
+			throw e;
+		}
 	}
 
 	/** file을 감시한다(저장 폴더를 바꾸면 새 파일로). 아직 없는 파일도 생기면 알린다 */

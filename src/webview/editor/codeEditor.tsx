@@ -135,8 +135,8 @@ export const CodeEditor = forwardRef<CodeEditorHandle, {
 	const jumpFrom = useRef<EditorSelection>(undefined);
 	const signatureSource = useRef(signature);
 	const languageOf = useRef<(l: LanguageSupport) => Extension>(() => []);
-	const sync = useRef<{ base: number; inFlight: boolean; remote: boolean; conflict: boolean; queued?: [ChangeSet, Text]; formatting?: Text; formatAfter?: boolean; importsAfter?: boolean }>(
-		{ base: version, inFlight: false, remote: false, conflict: false });
+	const sync = useRef<{ base: number; inFlight: boolean; remote: boolean; conflict: boolean; queued?: [ChangeSet, Text]; formatId: number; formatting?: { id: number; doc: Text }; formatAfter?: boolean; importsAfter?: boolean }>(
+		{ base: version, inFlight: false, remote: false, conflict: false, formatId: 0 });
 	const [conflict, setConflict] = useState(false);
 	const [symbols, setSymbols] = useState<CodeSymbol[]>();
 	/** VS Code가 낸 문제(연결 탭)와 그 연결 파일 버전 */
@@ -186,10 +186,11 @@ export const CodeEditor = forwardRef<CodeEditorHandle, {
 		const s = sync.current;
 		s.formatAfter = s.inFlight;
 		if (!s.inFlight && !s.conflict && !editor.state.readOnly) {
-			s.formatting = editor.state.doc;
+			const id = ++s.formatId;
+			s.formatting = { id, doc: editor.state.doc };
 			s.importsAfter = false; // 포맷에 import 추가가 들어 있다
 			const { from, to } = editor.state.selection.main;
-			post({ type: 'format', target, version: s.base, ...(from < to ? { range: { from, to } } : {}) });
+			post({ type: 'format', target, version: s.base, id, ...(from < to ? { range: { from, to } } : {}) });
 		}
 	};
 
@@ -198,8 +199,9 @@ export const CodeEditor = forwardRef<CodeEditorHandle, {
 		const s = sync.current;
 		s.importsAfter = s.inFlight;
 		if (!s.inFlight && !s.conflict && !editor.state.readOnly) {
-			s.formatting = editor.state.doc;
-			post({ type: 'format', target, version: s.base, imports: true });
+			const id = ++s.formatId;
+			s.formatting = { id, doc: editor.state.doc };
+			post({ type: 'format', target, version: s.base, id, imports: true });
 		}
 	};
 
@@ -384,7 +386,8 @@ export const CodeEditor = forwardRef<CodeEditorHandle, {
 				return;
 			}
 			if (data.type === 'formatted' && data.target === target) {
-				const changes = data.text !== undefined && s.formatting === editor.state.doc ? changesTo(editor, data.text) : [];
+				if (data.id !== undefined && s.formatting?.id !== data.id) { return; }
+				const changes = data.text !== undefined && s.formatting?.doc === editor.state.doc ? changesTo(editor, data.text) : [];
 				s.formatting = undefined;
 				if (changes.length) {
 					editor.dispatch({ changes, userEvent: 'format' });
@@ -408,10 +411,15 @@ export const CodeEditor = forwardRef<CodeEditorHandle, {
 				const [changes, doc] = s.queued;
 				s.queued = undefined;
 				send(changes, doc);
-			} else if (s.formatAfter) {
-				format(editor);
-			} else if (s.importsAfter) {
-				addImports(editor);
+			} else {
+				if (blameRef.current.on && blameRef.current.data?.version === s.base) {
+					editor.dispatch({ effects: blameEffect(blameRef.current.data.data) });
+				}
+				if (s.formatAfter) {
+					format(editor);
+				} else if (s.importsAfter) {
+					addImports(editor);
+				}
 			}
 		};
 		window.addEventListener('message', onMessage);
@@ -499,6 +507,8 @@ export const CodeEditor = forwardRef<CodeEditorHandle, {
 	useEffect(() => {
 		view.current?.dispatch({ effects: baseEffect(gitBase) });
 	}, [gitBase]);
+	const blameRef = useRef({ on: blameOn, data: blameData });
+	blameRef.current = { on: blameOn, data: blameData };
 	// blame: 켜고 끄기, 표는 지금 편집기 내용과 같은 문서 버전일 때만(보낸 편집이 아직 반영 전이면 줄이 어긋난다)
 	useEffect(() => {
 		const v = view.current, s = sync.current;

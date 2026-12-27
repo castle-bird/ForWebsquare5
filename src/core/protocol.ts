@@ -27,7 +27,7 @@ export type ToWebview =
 	| { type: 'formatKey' }
 	| { type: 'gotoSymbolKey' }
 	| { type: 'select'; id: string }
-	| { type: 'formatted'; target: CodeTarget; text?: string }
+	| { type: 'formatted'; target: CodeTarget; id?: number; text?: string }
 	| { type: 'scriptApi'; api: ScriptApi; events: ScriptApi; error?: string }
 	| { type: 'definitions'; defs: ComponentDef[]; error?: string }
 	| { type: 'styles'; css: string[]; rules?: CssRuleSource[]; imports?: string[]; error?: string }
@@ -178,7 +178,7 @@ export type ToExtension =
 	| { type: 'saveThemeCustomizations'; common?: ThemeOverlay; own?: ThemeOverlay }
 	| { type: 'insertComponent'; version: number; index?: number; component: Pick<ComponentDef, 'id' | 'ns' | 'realType'>; position?: InsertPosition }
 	| { type: 'setCode'; target: CodeTarget; version: number; changes: CodeChange[] }
-	| { type: 'format'; target: CodeTarget; version: number; imports?: boolean; range?: { from: number; to: number } } // imports: 포맷 없이 빠진 import만 넣기(Java 붙여넣기 뒤). range: 선택한 부분만 SQL 포맷(매퍼 XML 연결 탭, 편집기 글자 위치)
+	| { type: 'format'; target: CodeTarget; version: number; id?: number; imports?: boolean; range?: { from: number; to: number } } // imports: 포맷 없이 빠진 import만 넣기(Java 붙여넣기 뒤). range: 선택한 부분만 SQL 포맷(매퍼 XML 연결 탭, 편집기 글자 위치)
 	// more: 함께 바꿀 다른 노드(여러 개 선택)와 그 노드에 넣을 값
 	// also: 같은 노드의 다른 속성도 함께(한 번에 반영해야 버전이 엇갈리지 않는다)
 	| { type: 'setAttr'; version: number; index: number; name: string; value?: string; more?: { index: number; value?: string }[]; also?: { name: string; value?: string }[] }
@@ -234,7 +234,7 @@ export type ToExtension =
 	| { type: 'setJsApiWidth'; width: number } // 이 화면의 JS API 패널 기억. 없으면 지운다
 	| { type: 'navigate'; back: boolean } // 마우스 뒤로·앞으로 버튼: VS Code 이동 기록(Go Back·Go Forward). 웹뷰 위에서 누른 버튼은 VS Code에 안 가서 넘겨준다
 	| { type: 'loadUsedTables' }
-	| { type: 'saveUsedTables'; data: UsedTables }
+	| { type: 'saveUsedTables'; data: UsedTables; folder?: string }
 	| { type: 'chooseTablesFolder'; pick: boolean } // pick: 폴더 고르기 창, 아니면 기본 위치(확장 저장 폴더)
 	| { type: 'saveTablesImage'; dataUrl: string } // ERD 그림 PNG(data URL): 저장 위치를 물어 저장
 	// API 탭(API 테스트): 확장 호스트가 보내고 결과를 apiResponse로. 설정·화면 요청·공용 요청은 SecretStorage, 쿠키는 메모리

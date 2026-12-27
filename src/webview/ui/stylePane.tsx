@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { clsx } from 'clsx';
 import type { ComponentDef } from '../../core/protocol';
-import type { XmlNode } from '../../core/xmlModel';
+import { nodeAt, type XmlNode } from '../../core/xmlModel';
 import { boxSides, extractCssUrl, formatCssUrl, normalizeLength, parseStyle, setBoxSide, setStyle, styleCapabilities, toHexColor, type BoxSide, type BoxSides } from '../../core/style';
 import { node as nodeSelector } from '../design/canvasDom';
 import { matchedCssRules, type MatchedCssRule } from '../design/cssRules';
@@ -199,7 +199,7 @@ export function StylePane({ node, def, designVisible = true, onPickImage, onEdit
 						<StyleField label="폰트">
 							<StyleTextInput aria-label="font-family" value={map.get('font-family')} placeholder={firstFont(computed?.fontFamily)} onCommit={v => commitProp('font-family', v)} />
 						</StyleField>
-						<StyleColorField label="글자색" prop="color" value={map.get('color')} computed={computed?.color} fallbackHex="#000000" onCommit={v => commitProp('color', v)} />
+						<StyleColorField key={node.index} label="글자색" prop="color" value={map.get('color')} computed={computed?.color} fallbackHex="#000000" onCommit={v => commitProp('color', v)} />
 					</div>
 					<div className="style-grid">
 						<StyleField label="크기">
@@ -235,7 +235,7 @@ export function StylePane({ node, def, designVisible = true, onPickImage, onEdit
 			{showAppearance && (
 				<StyleSection title="배경 · 테두리">
 					{showBgColor && (
-						<StyleColorField label="배경색" prop="background-color" value={map.get('background-color')} computed={computed?.backgroundColor} fallbackHex="#FFFFFF" onCommit={v => commitProp('background-color', v)} />
+						<StyleColorField key={node.index} label="배경색" prop="background-color" value={map.get('background-color')} computed={computed?.backgroundColor} fallbackHex="#FFFFFF" onCommit={v => commitProp('background-color', v)} />
 					)}
 					{showBgImage && (
 						<StyleField label="배경 이미지">
@@ -247,7 +247,12 @@ export function StylePane({ node, def, designVisible = true, onPickImage, onEdit
 										onClick={() => onPickImage({
 											title: '배경 이미지 선택',
 											current: extractCssUrl(bgImageVal),
-											onPick: v => commitProp('background-image', formatCssUrl(v)),
+											onPick: v => {
+												const state = useEditorStore.getState();
+												const latest = state.doc?.root && state.selected !== undefined ? nodeAt(state.doc.root, state.selected) : undefined;
+												const next = setStyle(latest?.attrs.style, { 'background-image': formatCssUrl(v) });
+												onEdit('style', next || undefined);
+											},
 										})} />
 								)}
 								{bgImageVal && (

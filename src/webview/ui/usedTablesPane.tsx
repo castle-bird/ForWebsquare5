@@ -27,18 +27,19 @@ function useUsedTables() {
 	const [status, setStatus] = useState<Status>();
 	const [data, setData] = useState<UsedTables>();
 	const current = useRef<UsedTables>(undefined);
+	const folderRef = useRef<string>(undefined);
 	const past = useRef<UsedTables[]>([]);
 	const future = useRef<UsedTables[]>([]);
 	const timer = useRef<number>(undefined);
-	const pending = useRef<UsedTables>(undefined);
+	const pending = useRef<{ data: UsedTables; folder?: string }>(undefined);
 	const flush = useCallback(() => {
 		clearTimeout(timer.current);
-		if (pending.current) { post({ type: 'saveUsedTables', data: pending.current }); pending.current = undefined; }
+		if (pending.current) { post({ type: 'saveUsedTables', data: pending.current.data, folder: pending.current.folder }); pending.current = undefined; }
 	}, []);
 	const show = useCallback((next: UsedTables) => {
 		current.current = next;
 		setData(next);
-		pending.current = next;
+		pending.current = { data: next, folder: folderRef.current };
 		clearTimeout(timer.current);
 		timer.current = window.setTimeout(flush, SAVE_DELAY);
 	}, [flush]);
@@ -63,12 +64,17 @@ function useUsedTables() {
 		const on = (e: MessageEvent<ToWebview>) => {
 			if (e.data.type !== 'usedTables') { return; }
 			const { type: _, external, ...next } = e.data;
+			const switched = next.folder !== folderRef.current;
+			folderRef.current = next.folder;
 			setStatus(next);
-			if (!next.data) { return; }
+			if (!next.data) {
+				if (switched) { clearTimeout(timer.current); pending.current = undefined; }
+				return;
+			}
+			clearTimeout(timer.current);
+			pending.current = undefined;
 			if (external) {
 				// 바깥에서 고친 JSON이 이긴다: 아직 안 보낸 그림 수정이 그걸 덮지 않게 버리고, 반영 전 그림은 되돌리기로 돌아갈 수 있게 남긴다
-				clearTimeout(timer.current);
-				pending.current = undefined;
 				if (current.current) { past.current = [...past.current.slice(1 - HISTORY), current.current]; }
 			} else {
 				past.current = [];
@@ -81,11 +87,11 @@ function useUsedTables() {
 		post({ type: 'loadUsedTables' });
 		return () => { window.removeEventListener('message', on); flush(); };
 	}, [flush]);
-	return { status, data, change, undo: () => step(true), redo: () => step(false), canUndo: past.current.length > 0, canRedo: future.current.length > 0 };
+	return { status, data, folderRef, change, undo: () => step(true), redo: () => step(false), canUndo: past.current.length > 0, canRedo: future.current.length > 0 };
 }
 
 export function UsedTablesPane({ root }: { root?: XmlNode }) {
-	const { status, data, change, undo, redo, canUndo, canRedo } = useUsedTables();
+	const { status, data, folderRef, change, undo, redo, canUndo, canRedo } = useUsedTables();
 	const [focusIds, setFocusIds] = useState<{ ids: string[]; key: number }>();
 	const [extracting, setExtracting] = useState(false);
 
@@ -111,13 +117,19 @@ export function UsedTablesPane({ root }: { root?: XmlNode }) {
 			useEditorStore.setState({ toast: { message: '연결된 MyBatis 매퍼 XML 파일이 없습니다. Mybatis 탭에서 매퍼 XML을 먼저 연결해 주세요.', key: Date.now() } });
 			return;
 		}
+		const startFolder = folderRef.current;
 		setExtracting(true);
 		try {
 			const { extractMapperTables, applyMapperTables } = await import('../../core/sqlTables');
 			const extracted = await extractMapperTables(xmls, codeOptions.sqlDialect);
-			const result = applyMapperTables(data, extracted);
+			if (folderRef.current !== startFolder) { return; }
+			let result: ReturnType<typeof applyMapperTables> | undefined;
+			change(latest => {
+				result = applyMapperTables(latest, extracted);
+				return result.added || result.updated || result.linksAdded ? result.data : latest;
+			});
+			if (!result) { return; }
 			if (result.added || result.updated || result.linksAdded) {
-				change(result.data);
 				if (result.ids.length) { setFocusIds({ ids: result.ids, key: Date.now() }); }
 				const parts = [
 					result.added ? `테이블 ${result.added}개 추가` : '',
@@ -137,7 +149,7 @@ export function UsedTablesPane({ root }: { root?: XmlNode }) {
 		} finally {
 			setExtracting(false);
 		}
-	}, [data, extracting, change]);
+	}, [data, extracting, folderRef, change]);
 
 	if (!status) { return <EmptyState kind="loading">불러오는 중…</EmptyState>; }
 	if (!status.folder) {

@@ -57,13 +57,31 @@ function languageExtensions(languageId: string) {
 	});
 }
 
+/** 비동기 호출이 응답 없이 멈추더라도 최대 ms 뒤나 취소 시 undefined로 빠져나온다 */
+function withTimeout<T>(promise: Thenable<T>, ms: number, token?: vscode.CancellationToken): Promise<T | undefined> {
+	if (ms <= 0 || token?.isCancellationRequested) { return Promise.resolve(undefined); }
+	return new Promise<T | undefined>(resolve => {
+		let done = false;
+		const finish = (value: T | undefined) => {
+			if (done) { return; }
+			done = true;
+			clearTimeout(timer);
+			sub?.dispose();
+			resolve(value);
+		};
+		const timer = setTimeout(() => finish(undefined), ms);
+		const sub = token?.onCancellationRequested(() => finish(undefined));
+		Promise.resolve(promise).then(finish, () => finish(undefined));
+	});
+}
+
 /**
  * 언어 서버가 다 떴다는 신호(redhat.java API의 serverReady 같은). Java는 프로젝트를 다 불러와야 포매터가 생기는데
- * 프로젝트가 커서 오래 걸리면 정해진 시간으로는 모자라서, 이 신호가 오기 전에는 포기하지 않는다
+ * 프로젝트가 커서 오래 걸리면 기본 60초로는 모자라서, 이 신호가 있으면 최대 120초까지 기다린다
  */
 async function serverReady(extensions: vscode.Extension<unknown>[]): Promise<{ ready: Promise<unknown> } | undefined> {
 	for (const ext of extensions) {
-		const api = await Promise.resolve(ext.isActive ? ext.exports : ext.activate()).catch(() => undefined) as { serverReady?: () => Promise<unknown> } | undefined;
+		const api = await withTimeout(ext.isActive ? Promise.resolve(ext.exports) : ext.activate(), 15_000) as { serverReady?: () => Promise<unknown> } | undefined;
 		if (typeof api?.serverReady === 'function') {
 			// 감싸서 돌려준다(async 함수가 그대로 돌려주면 준비될 때까지 기다려 버림)
 			return { ready: api.serverReady() };
@@ -85,21 +103,23 @@ async function retryFormatter(run: () => Thenable<vscode.TextEdit[] | undefined>
 }
 
 /**
- * 결과가 나올 때까지 0.3초마다 다시(알림에서 취소 가능). ready가 있으면 그게 끝난 뒤 5초까지, 없으면 60초까지.
+ * 결과가 나올 때까지 0.3초마다 다시(알림에서 취소 가능). ready가 있으면 끝난 뒤 5초(최대 120초), 없으면 60초까지.
  * 포매터는 ready보다 먼저 등록되기도 해서(Java: 4.6초 vs 10초) ready만 기다리지 않고 계속 물어본다
  */
-async function waitFor<T>(title: string, attempt: () => Thenable<T | undefined>, ready?: Promise<unknown>): Promise<T | undefined> {
+async function waitFor<T>(title: string, attempt: () => Thenable<T | undefined>, ready?: Promise<unknown>): Promise<{ value?: T; cancelled: boolean; readyPending: boolean }> {
 	return vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title, cancellable: true }, async (_progress, token) => {
-		let deadline = ready ? Infinity : Date.now() + 60_000;
-		void ready?.then(() => { deadline = Date.now() + 5_000; }, () => { deadline = Date.now(); });
+		let deadline = Date.now() + (ready ? 120_000 : 60_000);
+		let readyDone = !ready;
+		void ready?.then(() => { readyDone = true; deadline = Math.min(deadline, Date.now() + 5_000); }, () => { readyDone = true; deadline = Date.now(); });
 		while (Date.now() < deadline && !token.isCancellationRequested) {
-			await new Promise(r => setTimeout(r, 300));
-			const result = await attempt();
+			await withTimeout(new Promise<void>(r => setTimeout(r, 300)), Math.min(300, deadline - Date.now()), token);
+			if (token.isCancellationRequested || Date.now() >= deadline) { break; }
+			const result = await withTimeout(attempt(), deadline - Date.now(), token);
 			if (result !== undefined) {
-				return result;
+				return { value: result, cancelled: false, readyPending: false };
 			}
 		}
-		return undefined;
+		return { cancelled: token.isCancellationRequested, readyPending: !readyDone };
 	});
 }
 
@@ -122,13 +142,14 @@ export async function formatCode(document: vscode.TextDocument, target: CodeTarg
 		const formatted = await formatDocument(await vscode.workspace.openTextDocument(file, { encoding: 'utf8' }), true);
 		return formatted === undefined ? undefined : source.match(/^\s*/)![0] + formatted.trim() + source.match(/\s*$/)![0];
 	} finally {
-		await fs.rm(dir, { recursive: true, force: true });
+		await fs.rm(dir, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }).catch(() => undefined);
 	}
 }
 
 /** 문서를 VS Code 포매터로 포맷한 결과(문서는 그대로). builtIn: VS Code 내장 언어 기능(JS 등)이라 처음 부르면 켜지는 동안 잠깐 다시 묻는다 */
 async function formatDocument(document: vscode.TextDocument, builtIn = false): Promise<string | undefined> {
-	const run = () => vscode.commands.executeCommand<vscode.TextEdit[] | undefined>('vscode.executeFormatDocumentProvider', document.uri, INDENT);
+	const startVersion = document.version;
+	const run = () => withTimeout(vscode.commands.executeCommand<vscode.TextEdit[] | undefined>('vscode.executeFormatDocumentProvider', document.uri, INDENT), 30_000);
 	// Java 등 언어 서버 확장은 서버가 다 뜬 뒤에야 포매터를 등록한다 → 설치돼 있으면 준비될 때까지 기다린다
 	// 한 번 기다려도 없었던 언어(포매터 없는 확장)는 다시 기다리지 않는다
 	const lang = document.languageId;
@@ -137,7 +158,7 @@ async function formatDocument(document: vscode.TextDocument, builtIn = false): P
 	const chosenExt = chosen ? vscode.extensions.getExtension(chosen) : undefined;
 	const activating = !!chosenExt && !chosenExt.isActive;
 	if (chosenExt && activating) {
-		await Promise.resolve(chosenExt.activate()).catch(() => undefined);
+		await withTimeout(chosenExt.activate(), 15_000);
 	}
 	let edits = await run();
 	if (!edits && (builtIn || activating)) { edits = await retryFormatter(run); }
@@ -145,28 +166,42 @@ async function formatDocument(document: vscode.TextDocument, builtIn = false): P
 	const idle = !edits && noFormatter.get(lang) !== vscode.extensions.all.length
 		? vscode.extensions.all.filter(ext => !ext.isActive && (ext.packageJSON as { categories?: string[] } | undefined)?.categories?.includes('Formatters')) : [];
 	if (idle.length) {
-		await Promise.all(idle.map(ext => Promise.resolve(ext.activate()).catch(() => undefined)));
+		await Promise.all(idle.map(ext => withTimeout(ext.activate(), 15_000)));
 		edits = await retryFormatter(run);
 	}
+	let cancelled = false;
+	let readyPending = false;
 	const extensions = !edits && noFormatter.get(lang) !== vscode.extensions.all.length ? languageExtensions(lang) : [];
 	if (extensions.length) {
 		const hadInactive = extensions.some(ext => !ext.isActive);
 		const srv = await serverReady(extensions);
 		if (srv || hadInactive) {
-			edits = await waitFor(`'${lang}' 포매터 준비 중… (언어 서버 시작)`, run, srv?.ready);
+			const waited = await waitFor(`'${lang}' 포매터 준비 중… (언어 서버 시작)`, run, srv?.ready);
+			edits = waited.value;
+			cancelled = waited.cancelled;
+			readyPending = waited.readyPending;
 		}
-		if (!edits) {
+		if (!edits && !cancelled && !readyPending) {
 			noFormatter.set(lang, vscode.extensions.all.length);
 		}
 	}
-	if (!edits) {
-		void vscode.window.showInformationMessage(`'${lang}' 파일 포매터가 설치되어 있지 않습니다.`, '포매터 설치...')
-			.then(pick => pick && vscode.commands.executeCommand('workbench.extensions.search', `category:formatters ${lang}`));
+	if (!edits || document.version !== startVersion) {
+		if (!edits && !cancelled) {
+			if (readyPending) {
+				void vscode.window.showInformationMessage(`'${lang}' 언어 서버가 아직 준비 중입니다. 잠시 후 다시 시도해 주세요.`);
+			} else {
+				void vscode.window.showInformationMessage(`'${lang}' 파일 포매터가 설치되어 있지 않습니다.`, '포매터 설치...')
+					.then(pick => pick && vscode.commands.executeCommand('workbench.extensions.search', `category:formatters ${lang}`));
+			}
+		}
 		return undefined;
 	}
 	const text = document.getText();
 	const formatEdits = edits.map(e => ({ start: document.offsetAt(e.range.start), end: document.offsetAt(e.range.end), replacement: e.newText }));
 	// Java는 포맷할 때 빠진 import도 넣는다(언어 서버 결과가 없으면 포맷만)
 	const insert = await missingImports(document).catch(() => undefined);
+	if (document.version !== startVersion) {
+		return undefined;
+	}
 	return insert ? formatWithInsert(text, formatEdits, insert) : applyEdits(text, formatEdits);
 }

@@ -56,7 +56,8 @@ const scope = (doc: vscode.TextDocument, glob: string) => {
 const plain = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
 
 /** namespace가 fqcn인 매퍼 XML. 캐시 → 이름 유사 파일 → 매퍼 경로 힌트 → 나머지 XML 순으로 찾는다 */
-async function mapperXmls(doc: vscode.TextDocument, fqcn: string): Promise<vscode.Uri[]> {
+async function mapperXmls(doc: vscode.TextDocument, fqcn: string, token?: vscode.CancellationToken): Promise<vscode.Uri[]> {
+	if (token?.isCancellationRequested) { return []; }
 	const folder = vscode.workspace.getWorkspaceFolder(doc.uri);
 	const cached = [...namespaces.entries()]
 		.filter(([, v]) => v.namespace === fqcn)
@@ -64,6 +65,7 @@ async function mapperXmls(doc: vscode.TextDocument, fqcn: string): Promise<vscod
 		.filter(uri => !folder || vscode.workspace.getWorkspaceFolder(uri)?.uri.toString() === folder.uri.toString());
 	if (cached.length) {
 		const verified = (await mapLimit(cached, CONCURRENCY, async uri => {
+			if (token?.isCancellationRequested) { return undefined; }
 			try {
 				return await namespaceOf(uri) === fqcn ? uri : undefined;
 			} catch {
@@ -71,14 +73,20 @@ async function mapperXmls(doc: vscode.TextDocument, fqcn: string): Promise<vscod
 				return undefined;
 			}
 		})).filter(uri => uri !== undefined);
+		if (token?.isCancellationRequested) { return []; }
 		if (verified.length) { return verified; }
 	}
 
-	const files = await vscode.workspace.findFiles(scope(doc, '**/*.xml'), EXCLUDE, MAX_FILES);
+	const files = await vscode.workspace.findFiles(scope(doc, '**/*.xml'), EXCLUDE, MAX_FILES, token);
+	if (token?.isCancellationRequested) { return []; }
 	const stem = plain(fqcn.slice(fqcn.lastIndexOf('.') + 1).replace(/(Mapper|Dao|Repository)$/, ''));
-	const matching = async (list: vscode.Uri[]) => (await mapLimit(list, CONCURRENCY, async uri =>
-		await namespaceOf(uri).catch(() => '') === fqcn ? uri : undefined
-	)).filter(uri => uri !== undefined);
+	const matching = async (list: vscode.Uri[]) => {
+		if (token?.isCancellationRequested) { return []; }
+		return (await mapLimit(list, CONCURRENCY, async uri => {
+			if (token?.isCancellationRequested) { return undefined; }
+			return await namespaceOf(uri).catch(() => '') === fqcn ? uri : undefined;
+		})).filter(uri => uri !== undefined);
+	};
 
 	const near: vscode.Uri[] = [];
 	const hinted: vscode.Uri[] = [];
@@ -93,20 +101,25 @@ async function mapperXmls(doc: vscode.TextDocument, fqcn: string): Promise<vscod
 		}
 	}
 	const first = await matching(near);
+	if (token?.isCancellationRequested) { return []; }
 	if (first.length) { return first; }
 	const second = await matching(hinted);
+	if (token?.isCancellationRequested) { return []; }
 	return second.length ? second : matching(other);
 }
 
 /** 패키지까지 같은 Mapper 인터페이스 파일 */
-async function mapperJavas(doc: vscode.TextDocument, fqcn: string): Promise<vscode.Uri[]> {
+async function mapperJavas(doc: vscode.TextDocument, fqcn: string, token?: vscode.CancellationToken): Promise<vscode.Uri[]> {
+	if (token?.isCancellationRequested) { return []; }
 	const name = fqcn.slice(fqcn.lastIndexOf('.') + 1);
-	const files = await vscode.workspace.findFiles(scope(doc, `**/${name}.java`), EXCLUDE, MAX_FILES);
+	const files = await vscode.workspace.findFiles(scope(doc, `**/${name}.java`), EXCLUDE, MAX_FILES, token);
+	if (token?.isCancellationRequested) { return []; }
 	const found = await mapLimit(files, CONCURRENCY, async uri => {
+		if (token?.isCancellationRequested) { return undefined; }
 		const text = await readText(uri).catch(() => '');
 		return parseJavaMapper(text)?.fqcn === fqcn ? uri : undefined;
 	});
-	return found.filter(uri => uri !== undefined);
+	return token?.isCancellationRequested ? [] : found.filter(uri => uri !== undefined);
 }
 
 const rangeOf = (text: string, named: Named): vscode.Range => {
@@ -116,32 +129,43 @@ const rangeOf = (text: string, named: Named): vscode.Range => {
 };
 
 /** 열린 문서(저장 안 한 편집 포함) 또는 디스크 글자에서 이름 자리를 찾는다(숨은 문서를 새로 열지 않는다) */
-async function located(uris: vscode.Uri[], place: (text: string) => Named | undefined, originSelectionRange: vscode.Range): Promise<vscode.LocationLink[]> {
+async function located(uris: vscode.Uri[], place: (text: string) => Named | undefined, originSelectionRange: vscode.Range, token?: vscode.CancellationToken): Promise<vscode.LocationLink[]> {
+	if (token?.isCancellationRequested) { return []; }
 	const found = await mapLimit(uris, CONCURRENCY, async uri => {
+		if (token?.isCancellationRequested) { return undefined; }
 		const text = await readText(uri).catch(() => '');
 		const at = text ? place(text) : undefined;
 		if (!at) { return undefined; }
 		const range = rangeOf(text, at);
 		return { originSelectionRange, targetUri: uri, targetRange: range, targetSelectionRange: range } satisfies vscode.LocationLink;
 	});
-	return found.filter(l => l !== undefined);
+	return token?.isCancellationRequested ? [] : found.filter(l => l !== undefined);
 }
 
 /** Mapper 메서드·인터페이스 이름 → 매퍼 XML의 문 id·namespace, 그 반대(원래 이름 범위 포함) */
-async function mapperDefinitionLinks(doc: vscode.TextDocument, position: vscode.Position): Promise<vscode.LocationLink[] | undefined> {
+async function mapperDefinitionLinks(
+	doc: vscode.TextDocument,
+	position: vscode.Position,
+	options?: { token?: vscode.CancellationToken; likelyOnly?: boolean },
+): Promise<vscode.LocationLink[] | undefined> {
+	const token = options?.token;
+	if (token?.isCancellationRequested) { return undefined; }
 	const text = doc.getText(), offset = doc.offsetAt(position);
 	const ext = path.extname(doc.uri.path).toLowerCase();
 	let found: vscode.LocationLink[];
 	if (ext === '.java') {
 		const hit = javaHitAt(text, offset);
 		if (!hit) { return undefined; }
+		if (options?.likelyOnly && !hasCachedNamespace(hit.target.fqcn) && !isLikelyJavaMapper(text, path.basename(doc.uri.fsPath))) {
+			return undefined;
+		}
 		const originRange = new vscode.Range(doc.positionAt(hit.origin.at), doc.positionAt(hit.origin.at + hit.origin.name.length));
-		found = await located(await mapperXmls(doc, hit.target.fqcn), xml => { const m = parseXmlMapper(xml); return m && xmlPlace(m, hit.target.id); }, originRange);
+		found = await located(await mapperXmls(doc, hit.target.fqcn, token), xml => { const m = parseXmlMapper(xml); return m && xmlPlace(m, hit.target.id); }, originRange, token);
 	} else if (ext === '.xml') {
 		const hit = text.includes('<mapper') ? xmlHitAt(text, offset) : undefined;
 		if (!hit) { return undefined; }
 		const originRange = new vscode.Range(doc.positionAt(hit.origin.at), doc.positionAt(hit.origin.at + hit.origin.name.length));
-		found = await located(await mapperJavas(doc, hit.target.fqcn), java => { const m = parseJavaMapper(java); return m && javaPlace(m, hit.target.id); }, originRange);
+		found = await located(await mapperJavas(doc, hit.target.fqcn, token), java => { const m = parseJavaMapper(java); return m && javaPlace(m, hit.target.id); }, originRange, token);
 	} else {
 		return undefined;
 	}
@@ -264,13 +288,13 @@ export function registerMapperLink(context: vscode.ExtensionContext) {
 			await vscode.window.showTextDocument(vscode.Uri.parse(uriStr), { selection: new vscode.Range(start, end) });
 		}),
 		vscode.languages.registerDefinitionProvider(selector, {
-			provideDefinition: (doc, position) => mapperDefinitionLinks(doc, position),
+			provideDefinition: (doc, position, token) => mapperDefinitionLinks(doc, position, { token }),
 		}),
 		vscode.languages.registerHoverProvider(selector, {
-			async provideHover(doc, position) {
-				const links = await mapperDefinitionLinks(doc, position);
+			async provideHover(doc, position, token) {
+				const links = await mapperDefinitionLinks(doc, position, { token, likelyOnly: true });
 				const first = links?.[0];
-				if (!first) { return undefined; }
+				if (token.isCancellationRequested || !first) { return undefined; }
 				const isJava = path.extname(doc.uri.path).toLowerCase() === '.java';
 				const targetFile = path.basename(first.targetUri.fsPath);
 				const hit = isJava ? javaHitAt(doc.getText(), doc.offsetAt(position)) : xmlHitAt(doc.getText(), doc.offsetAt(position));
@@ -284,9 +308,10 @@ export function registerMapperLink(context: vscode.ExtensionContext) {
 		}),
 		vscode.languages.registerCodeLensProvider(selector, {
 			onDidChangeCodeLenses: lensChanged.event,
-			async provideCodeLenses(doc) {
+			async provideCodeLenses(doc, token) {
+				if (token.isCancellationRequested) { return []; }
 				const marks = await resolveMapperLinks(doc);
-				if (!marks.length) { return []; }
+				if (token.isCancellationRequested || !marks.length) { return []; }
 				const seen = new Set<number>();
 				const lenses: vscode.CodeLens[] = [];
 				for (const m of marks) {

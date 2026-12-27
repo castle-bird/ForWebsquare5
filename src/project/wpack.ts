@@ -96,6 +96,7 @@ interface Server { child: ChildProcess; next: number; waiting: Map<number, { res
 /** w-pack/index.js마다 상주 변환 프로세스 하나(wpackServer.js). 한 번 실패한 변환기는 CLI로만 */
 const servers = new Map<string, Server>();
 const serverQueues = new Map<string, Promise<unknown>>();
+const cliQueues = new Map<string, Promise<unknown>>();
 const broken = new Set<string>();
 const SERVER_FILE = path.join(__dirname, 'wpackServer.js');
 
@@ -146,10 +147,14 @@ export async function warmWpack(exe: string | undefined): Promise<void> {
 	}
 }
 
+let generation = 0;
+
 export function disposeWpack(): void {
+	generation++;
 	servers.forEach(server => server.child.kill());
 	servers.clear();
 	serverQueues.clear();
+	cliQueues.clear();
 }
 
 function within(root: string, relative: string): string {
@@ -189,16 +194,21 @@ export async function convert(exe: string, config: WpackConfig, relPath: string,
 			return await readFile(js, 'utf8');
 		}
 		const args = wpackArgs(exe, config, src, dest);
-		output += await new Promise<string>((resolve, reject) => {
-			execFile(script ? node : exe, args, { cwd: path.dirname(exe), timeout: 60_000, windowsHide: true }, (err, stdout, stderr) =>
-				err ? reject(new Error(`${err.message}\n${stdout}${stderr}`)) : resolve(stdout + stderr));
+		// 브랜치 전환 등으로 XML 수백 개가 동시에 바뀌어도 CLI 프로세스가 한꺼번에 뜨지 않게 변환기별로 직렬화한다
+		const gen = generation;
+		output += await serial(cliQueues, exe, () => {
+			if (generation !== gen) { return Promise.reject(new Error('w-pack 변환이 취소되었습니다.')); }
+			return new Promise<string>((resolve, reject) => {
+				execFile(script ? node : exe, args, { cwd: path.dirname(exe), timeout: 60_000, windowsHide: true }, (err, stdout, stderr) =>
+					err ? reject(new Error(`${err.message}\n${stdout}${stderr}`)) : resolve(stdout + stderr));
+			});
 		});
 		if (!await exists(js)) {
 			throw new Error(`변환 결과 없음\n${output}`);
 		}
 		return await readFile(js, 'utf8');
 	} finally {
-		await rm(tmp, { recursive: true, force: true });
+		await rm(tmp, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }).catch(() => undefined);
 	}
 }
 

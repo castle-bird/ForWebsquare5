@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
@@ -9,8 +10,9 @@ import { convert, disposeWpack, publish, readWpackConfig, warmWpack } from '../p
 import { offerSetup, resolvePath } from './setup';
 
 const wpackQueues = new Map<string, Promise<unknown>>();
-/** 파일마다 마지막으로 변환한 XML: 저장과 디스크 변경 감시가 같은 내용을 두 번 변환하지 않게 */
+/** 파일마다 마지막으로 변환한 XML 해시: 저장과 디스크 변경 감시가 같은 내용을 두 번 변환하지 않게 */
 const wpackDone = new Map<string, string>();
+const hashXml = (xml: string) => createHash('sha256').update(xml).digest('hex');
 let warnedNoWpack = false;
 const NOT_SCREEN_DIR = new RegExp(`[\\\\/](${GENERATED_DIRS})[\\\\/]`, 'i');
 
@@ -69,7 +71,8 @@ async function wpackConvert(uri: vscode.Uri, xml: string, fromDisk = false): Pro
 	if (uri.scheme !== 'file' || !/\.xml$/i.test(file)) {
 		return;
 	}
-	if (fromDisk && wpackDone.get(file) === xml) {
+	const digest = hashXml(xml);
+	if (fromDisk && wpackDone.get(file) === digest) {
 		return;
 	}
 	if (!xml.includes(WEBSQUARE_NS)) {
@@ -105,14 +108,14 @@ async function wpackConvert(uri: vscode.Uri, xml: string, fromDisk = false): Pro
 	}
 	const name = path.basename(file);
 	await serial(wpackQueues, file, async () => {
-		if (fromDisk && wpackDone.get(file) === xml) {
+		if (fromDisk && wpackDone.get(file) === digest) {
 			return;
 		}
-		wpackDone.set(file, xml);
+		wpackDone.set(file, digest);
 		await publish(webRoot, config, rel, xml, await convert(exe, config, rel, xml));
 		vscode.window.setStatusBarMessage(`$(check) wpack: ${name}`, 3000);
 	}).catch(e => {
-		if (wpackDone.get(file) === xml) {
+		if (wpackDone.get(file) === digest) {
 			wpackDone.delete(file);
 		}
 		void vscode.window.showErrorMessage(`wpack 변환 실패 (${name}): ${errorMessage(e)}`);
