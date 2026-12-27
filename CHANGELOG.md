@@ -1,5 +1,9 @@
 # 변경 내역
 
+## 1.32.3 (2026-12-27)
+
+- VS Code Marketplace 검색·표시 메타데이터(`keywords`, `categories`, `galleryBanner`, `description`)를 보강했습니다.
+
 ## 1.32.2 (2026-12-27)
 
 - **코드 편집 · 포맷 · 연결 파일**:
