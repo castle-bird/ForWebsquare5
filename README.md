@@ -8,7 +8,7 @@
 
 화면 XML을 눈으로 보면서 고치는 무료 오픈소스 확장입니다.
 
-[![Stars](https://img.shields.io/github/stars/castle-bird/ForWebsquare5?label=stars&logo=github&style=flat&labelColor=3b4252&color=1670cf)](https://github.com/castle-bird/ForWebsquare5/stargazers)
+[![Stars](https://img.shields.io/github/stars/castle-bird/ForWebsquare5?label=stars&logo=github&style=flat&labelColor=3b4252&color=1670cf)](https://github.com/castle-bird/ForWebsquare5)
 [![Installs](https://vsmarketplacebadges.dev/installs-short/castle-bird.for-websquare5.svg?label=installs&labelColor=3b4252&color=1670cf)](https://marketplace.visualstudio.com/items?itemName=castle-bird.for-websquare5)
 [![Version](https://vsmarketplacebadges.dev/version-short/castle-bird.for-websquare5.svg?label=version&labelColor=3b4252&color=1670cf)](https://marketplace.visualstudio.com/items?itemName=castle-bird.for-websquare5)
 [![License: MIT](https://img.shields.io/github/license/castle-bird/ForWebsquare5?style=flat&labelColor=3b4252&color=1670cf)](LICENSE)
