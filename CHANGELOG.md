@@ -1,5 +1,9 @@
 # 변경 내역
 
+## 1.32.4 (2026-12-27)
+
+- README 소개를 새로 정리하고 Script·MyBatis·API·데이터 흐름 화면을 추가했습니다. 기능 변경은 없습니다.
+
 ## 1.32.3 (2026-12-27)
 
 - VS Code Marketplace 검색·표시 메타데이터(`keywords`, `categories`, `galleryBanner`, `description`)를 보강했습니다.
