@@ -120,10 +120,10 @@ export function Canvas({ body, dataCollection, defs, udcs, projectUdcs, sheets, 
 			shadow.adoptedStyleSheets = styleSheets(sheets);
 		}
 	}, [shadow, sheets]);
-	const [tree, generation] = useMemo(() => [render(body, defs), ++renders], [body, defs]);
+	const generation = useMemo(() => { void body; void defs; return ++renders; }, [body, defs]);
 	const canvasContent = useMemo(() => (
-		<Boundary generation={generation}><DataCollection.Provider value={dataCollection}>{tree}</DataCollection.Provider></Boundary>
-	), [generation, dataCollection, tree]);
+		<Boundary generation={generation}><DataCollection.Provider value={dataCollection}><RenderedTree body={body} defs={defs} /></DataCollection.Provider></Boundary>
+	), [generation, dataCollection, body, defs]);
 	// 고른 것이 바뀔 때만 보이게 스크롤(새로 넣은 노드는 다음 문서에서 나타날 때). 속성만 바꾼 새 문서마다 하면 그리드 가로 스크롤이 튄다
 	const scrolledTo = useRef<number>(undefined);
 	useEffect(() => {
@@ -133,40 +133,40 @@ export function Canvas({ body, dataCollection, defs, udcs, projectUdcs, sheets, 
 			element.scrollIntoView({ block: 'nearest' });
 			scrolledTo.current = selected;
 		}
-	}, [selected, tree, shadow]);
+	}, [selected, generation, shadow]);
 	useEffect(() => {
 		const frame = requestAnimationFrame(() => { if (page.current) { fitGridHeaders(page.current); } });
 		return () => cancelAnimationFrame(frame);
-	}, [tree, shadow, sheets]);
+	}, [generation, shadow, sheets]);
 	// 엔진이 JS로 크기를 정하는 부분: 스타일시트를 붙인 위 effect 뒤에 돌아 그 CSS로 잰다
-	useEffect(() => { if (page.current) { fitUploadInputs(page.current); } }, [tree, shadow, sheets]);
+	useEffect(() => { if (page.current) { fitUploadInputs(page.current); } }, [generation, shadow, sheets]);
 	const target = (e: { target: EventTarget }) => pick(e.target as Element);
 	/** 화면 배치 방향으로 판정하되 XML에는 기존 before/after/inside를 보낸다. */
 	const dropAt = (e: { target: EventTarget; clientX: number; clientY: number }) => {
 		const hit = target(e);
-		const node = unitAt(hit ? wseIndex(hit) : body.index);
-		if (!node) { return undefined; }
-		const element = page.current?.querySelector<HTMLElement>(`[data-wse="${node.index}"]`);
+		const unit = unitAt(hit ? wseIndex(hit) : body.index);
+		if (!unit) { return undefined; }
+		const element = page.current?.querySelector<HTMLElement>(node(unit.index));
 		const rect = (element ?? page.current)?.getBoundingClientRect();
 		if (!rect) { return undefined; }
 		const { horizontal, reverse } = element ? dropAxis(element) : { horizontal: false, reverse: false };
 		const ratio = horizontal ? (e.clientX - rect.left) / (rect.width || 1) : (e.clientY - rect.top) / (rect.height || 1);
-		const position = componentDropPosition(node, reverse ? 1 - ratio : ratio);
+		const position = componentDropPosition(unit, reverse ? 1 - ratio : ratio);
 		const leading = (position === 'before') !== reverse;
 		const side = position === 'inside' ? 'inside' : horizontal ? leading ? 'left' : 'right' : leading ? 'top' : 'bottom';
-		return insertPositions(node).includes(position) ? { index: node.index, position, side } : undefined;
+		return insertPositions(unit).includes(position) ? { index: unit.index, position, side } : undefined;
 	};
 	useEffect(() => {
 		moving.current = undefined;
 		setDragging([]);
 		setDrop(undefined);
 		// 바뀐 요소만 쓴다: 같은 값도 쓰면 문서가 바뀔 때마다 모든 요소의 속성을 다시 써서 큰 화면에서 느리다
-		page.current?.querySelectorAll<HTMLElement>('[data-wse]').forEach(el => {
+		page.current?.querySelectorAll<HTMLElement>('[data-wse]:not([data-wse-frame] *)').forEach(el => {
 			const index = wseIndex(el), draggable = !!onMove && index !== body.index && unitAt(index)?.index === index;
 			if (el.draggable !== draggable) { el.draggable = draggable; }
 		});
-		// eslint-disable-next-line react-hooks/exhaustive-deps -- unitAt은 tree에서 나오는 매 렌더 새 함수
-	}, [body, tree, shadow, onMove]);
+		// eslint-disable-next-line react-hooks/exhaustive-deps -- unitAt은 body·defs에서 나오는 매 렌더 새 함수
+	}, [body, generation, shadow, onMove]);
 	const moveDrop = (e: { target: EventTarget; clientX: number; clientY: number }) => {
 		const source = moving.current;
 		const at = dropAt(e);
@@ -306,20 +306,20 @@ export function Canvas({ body, dataCollection, defs, udcs, projectUdcs, sheets, 
 				</div>
 				{/* 글자 편집 중에는 선택 테두리·손잡이·표시 점이 편집 상자를 덮지 않게 숨긴다(겹침 층이 페이지 위라 z-index로는 못 내림) */}
 				<div className="wse-overlay" hidden={!!editing}>
-					<Badges page={page} body={body} tree={tree} />
+					<Badges page={page} body={body} tree={generation} />
 					{!drop && !dragging.length && <>
-						<HoverSpacing page={page} index={hover} tree={tree} sheets={sheets} />
-						<Frame page={page} index={hover !== selected ? hover : undefined} kind="hover" tree={tree} />
+						<HoverSpacing page={page} index={hover} tree={generation} sheets={sheets} />
+						<Frame page={page} index={hover !== selected ? hover : undefined} kind="hover" tree={generation} />
 					</>}
 					{!dragging.length && <>
-						{extra.map(i => <Frame key={i} page={page} index={i} kind="selected extra" tree={tree} />)}
-						<Frame page={page} index={selected} kind="selected" tree={tree} onResize={commitStyle}
+						{extra.map(i => <Frame key={i} page={page} index={i} kind="selected extra" tree={generation} />)}
+						<Frame page={page} index={selected} kind="selected" tree={generation} onResize={commitStyle}
 							label={!measuring && !drop && selectedNode ? label(selectedNode, defOf(selectedNode, defs)) : undefined} />
 					</>}
-					{drop && <Frame page={page} index={drop.index} kind={`drop ${drop.position} ${drop.side}`} tree={tree} />}
-					{handleGrid && onMove && <GridHandle page={page} index={handleGrid.index} tree={tree} onEnter={() => keepHoverGrid(handleGrid.index)}
+					{drop && <Frame page={page} index={drop.index} kind={`drop ${drop.position} ${drop.side}`} tree={generation} />}
+					{handleGrid && onMove && <GridHandle page={page} index={handleGrid.index} tree={generation} onEnter={() => keepHoverGrid(handleGrid.index)}
 						onSelect={() => onSelect(handleGrid.index)} onDragStart={e => startMove(e, handleGrid)} />}
-					{!drop && !dragging.length && measuring && hover !== undefined && hover !== selected && !extra.includes(hover) && <Distances page={page} from={selected} extra={extra} to={hover} tree={tree} sheets={sheets} />}
+					{!drop && !dragging.length && measuring && hover !== undefined && hover !== selected && !extra.includes(hover) && <Distances page={page} from={selected} extra={extra} to={hover} tree={generation} sheets={sheets} />}
 				</div>
 				</div>
 			</div>
@@ -379,6 +379,10 @@ const label = (n: XmlNode, def?: ComponentDef) => [def?.display || localName(n.t
  * 그리기 오류는 새로 그릴 때(generation) 지운다. key로 다시 만들면 캔버스 DOM이 통째로 새로 생겨
  * 속성 하나만 바꿔도 그리드 등 안쪽 스크롤 위치가 처음으로 돌아간다
  */
+function RenderedTree({ body, defs }: { body: XmlNode; defs: ComponentDef[] }) {
+	return useMemo(() => render(body, defs), [body, defs]);
+}
+
 class Boundary extends Component<{ generation: number; children: ReactNode }, { error?: Error; generation: number }> {
 	state: { error?: Error; generation: number } = { generation: this.props.generation };
 	static getDerivedStateFromProps(props: { generation: number }, state: { generation: number }) {

@@ -55,7 +55,8 @@ export function addGridPart(text: string, root: XmlNode, grid: XmlNode, part: Gr
 	if (part === 'footer' && g.all('footer').length) { throw new Error('footer는 이미 있습니다.'); }
 	const headerRow = g.rowsOf(g.all('header')[0]).at(-1);
 	if (part === 'header' && headerRow) { return addGridRow(text, root, grid, headerRow.index); }
-	const count = g.columnsOf(g.rowsOf(g.all('gBody')[0])[0] ?? g.rowsOf(g.all('header')[0])[0]).length;
+	const refRow = g.rowsOf(g.all('gBody')[0])[0] ?? g.rowsOf(g.all('header')[0])[0];
+	const count = refRow ? rowWidth(columnLayout(g.sections().map(g.rowsOf), g.columnsOf), refRow, g.columnsOf) : 0;
 	if (!count) { throw new Error('gBody(또는 header) 컬럼이 없습니다. dataList를 먼저 바인딩해 주세요.'); }
 	const i1 = `${indentOf(text, grid)}\t`, i2 = `${i1}\t`, i3 = `${i2}\t`;
 	const cols = Array.from({ length: count }, () => `${g.eol}${i3}${g.column(`id="${g.nextId('column')}"`)}`).join('');
@@ -98,6 +99,15 @@ export function columnLayout(sections: XmlNode[][], columnsOf: (row: XmlNode) =>
 	return { cells, covered };
 }
 
+/** 병합(colSpan·rowSpan)을 포함한 한 행의 논리 열 수 */
+function rowWidth(layout: ReturnType<typeof columnLayout>, row: XmlNode, columnsOf: (row: XmlNode) => XmlNode[]): number {
+	return Math.max(
+		0,
+		...columnsOf(row).map(c => { const p = layout.cells.get(c); return p ? p.start + p.span : 0; }),
+		...(layout.covered.get(row) ?? []).map(c => c.start + c.span),
+	);
+}
+
 export function addGridColumn(text: string, root: XmlNode, grid: XmlNode, at?: number, side: 'left' | 'right' = 'right'): TextEdit[] {
 	const g = gridContext(text, root, grid);
 	const rows = g.sections().flatMap(g.rowsOf);
@@ -127,7 +137,20 @@ export function addGridRow(text: string, root: XmlNode, grid: XmlNode, at?: numb
 	const ref = g.sections().flatMap(g.rowsOf).find(r => r.index === at || r.children.some(c => c.index === at)) ?? g.rowsOf(g.all('gBody')[0]).at(-1);
 	if (!ref) { throw new Error('gBody row가 없습니다. dataList를 먼저 바인딩해 주세요.'); }
 	const indent = indentOf(text, ref);
-	const count = Math.max(1, g.columnsOf(ref).length);
+	const section = g.sections().find(s => g.rowsOf(s).includes(ref));
+	const sectionRows = section ? g.rowsOf(section) : [];
+	const rowIdx = sectionRows.indexOf(ref);
+	const layout = columnLayout(g.sections().map(g.rowsOf), g.columnsOf);
+	const width = rowWidth(layout, ref, g.columnsOf);
+	// ref 바로 아래(rowIdx + 1) 자리를 이미 위쪽 행의 rowSpan이 덮고 있으면 그 칸 수는 뺀다
+	let carried = 0;
+	for (let r = 0; r <= rowIdx; r++) {
+		for (const col of g.columnsOf(sectionRows[r])) {
+			const cell = layout.cells.get(col);
+			if (cell && cell.row + cell.down > rowIdx + 1) { carried += cell.span; }
+		}
+	}
+	const count = carried > 0 ? Math.max(0, width - carried) : Math.max(1, width);
 	const cols = Array.from({ length: count }, () => `${g.eol}${indent}\t${g.column(`id="${g.nextId('column')}"`)}`).join('');
 	return { start: ref.end, end: ref.end, replacement: `${g.eol}${indent}<${g.p}row id="${g.nextId('row')}">${cols}${g.eol}${indent}</${g.p}row>` };
 }

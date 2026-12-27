@@ -480,7 +480,8 @@ export function jsApiLine(item: JsApiItem, terms: string[]): JsApiLine | undefin
 	if (!best) { return summary; }
 	// 맞은 글자가 뒤에 있으면 앞을 줄여 말줄임(…)에 가려지지 않게 한다
 	const lower = best.text.toLowerCase();
-	const at = Math.min(...missing.map(t => lower.indexOf(t)).filter(i => i >= 0));
+	const hits = missing.map(t => lower.indexOf(t)).filter(i => i >= 0);
+	const at = hits.length ? Math.min(...hits) : -1;
 	return at > 24 ? { ...best, text: `…${best.text.slice(at - 12)}` } : best;
 }
 

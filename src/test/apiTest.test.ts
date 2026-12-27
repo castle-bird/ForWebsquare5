@@ -137,6 +137,11 @@ suite('API 테스트(API 탭)', () => {
 			'http://www.example.com/app/logout.do', now);
 		assert.deepStrictEqual(jar.map(c => c.name), ['shared', 'sec'], 'Max-Age=0이면 지움');
 		assert.deepStrictEqual(storeCookies([], ['sid=1; Domain=github.io'], 'https://demo.github.io/', now), []);
+		// http://localhost의 Secure 쿠키는 저장·전송·갱신 모두 허용
+		let localJar = storeCookies([], ['sid=a; Path=/; Secure'], 'http://localhost:8080/login', now);
+		assert.strictEqual(cookieHeader(localJar, 'http://localhost:8080/api', now), 'sid=a');
+		localJar = storeCookies(localJar, ['sid=b; Path=/; Secure'], 'http://localhost:8080/login', now + 1000);
+		assert.strictEqual(cookieHeader(localJar, 'http://localhost:8080/api', now + 1000), 'sid=b');
 	});
 
 	test('cURL(bash·cmd) 가져오기', () => {

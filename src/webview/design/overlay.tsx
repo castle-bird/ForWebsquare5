@@ -170,13 +170,19 @@ export function Frame({ page, index, kind, tree, onResize, label }: {
 	page: RefObject<HTMLDivElement | null>; index?: number; kind: string; tree: ReactNode; onResize?(props: Record<string, string>): void; label?: string;
 }) {
 	const { rect, target } = useNodeRect(page, index, tree);
+	const detachResize = useRef<(() => void) | undefined>(undefined);
+	// 문서 갱신이나 선택 변경 중 진행하던 크기 조절은 리스너만 해제(새 문서가 이미 DOM을 갱신했으므로 revert하지 않는다)
+	useEffect(() => () => detachResize.current?.(), [tree, index]);
 	if (!rect) {
 		return null;
 	}
 	const dirs = onResize && target && resizable(target) ? ['e', 'se', 's'] : [];
 	return <>
 		<div className={clsx('wse-frame', kind)} style={rect}>
-			{dirs.map(d => <div key={d} className={`wse-handle ${d}`} onPointerDown={e => resize(e, target!, d, onResize!)} />)}
+			{dirs.map(d => <div key={d} className={`wse-handle ${d}`} onPointerDown={e => {
+				detachResize.current?.();
+				detachResize.current = resize(e, target!, d, onResize!, () => { detachResize.current = undefined; });
+			}} />)}
 		</div>
 		{label && <Chip page={page} rect={rect} text={label} />}
 	</>;
@@ -224,13 +230,32 @@ function Chip({ page, rect, text }: { page: RefObject<HTMLDivElement | null>; re
 	return <div ref={ref} className={clsx('wse-chip', { faded })} style={pos ?? { visibility: 'hidden' }}>{text}</div>;
 }
 
-const resizable = (el: Element) => !getComputedStyle(el).display.startsWith('table-') && !el.matches('.wse-page > *');
+const resizable = (el: Element) => {
+	const display = getComputedStyle(el).display;
+	return display !== 'inline' && !display.startsWith('table-') && !el.matches('.wse-page > *');
+};
 
-function resize(e: ReactPointerEvent, el: HTMLElement, dir: string, commit: (props: Record<string, string>) => void) {
+function resize(e: ReactPointerEvent, el: HTMLElement, dir: string, commit: (props: Record<string, string>) => void, done: () => void): (() => void) | undefined {
+	if (e.button !== 0) { return undefined; }
 	e.stopPropagation();
 	const cs = getComputedStyle(el), scale = scaleOf(el.closest('.wse-page') ?? el);
-	const s = { x: e.clientX, y: e.clientY, width: parseFloat(cs.width), height: parseFloat(cs.height) };
+	const width = parseFloat(cs.width), height = parseFloat(cs.height);
+	if ((dir.includes('e') && !Number.isFinite(width)) || (dir.includes('s') && !Number.isFinite(height))) { return undefined; }
+	const orig = { width: el.style.width, height: el.style.height };
+	const s = { x: e.clientX, y: e.clientY, width, height };
 	let next: Record<string, number> | undefined;
+	const cleanup = () => {
+		window.removeEventListener('pointermove', move);
+		window.removeEventListener('pointerup', up);
+		window.removeEventListener('pointercancel', cancel);
+		done();
+	};
+	const revert = () => {
+		if (next) {
+			el.style.width = orig.width;
+			el.style.height = orig.height;
+		}
+	};
 	const move = (ev: PointerEvent) => {
 		const dx = (ev.clientX - s.x) / scale, dy = (ev.clientY - s.y) / scale;
 		if (!next && Math.hypot(dx, dy) < 3) {
@@ -249,14 +274,17 @@ function resize(e: ReactPointerEvent, el: HTMLElement, dir: string, commit: (pro
 		window.getSelection()?.removeAllRanges();
 	};
 	const up = () => {
-		window.removeEventListener('pointermove', move);
-		window.removeEventListener('pointerup', up);
-		window.removeEventListener('pointercancel', up);
+		cleanup();
 		if (next) {
 			commit(Object.fromEntries(Object.entries(next).map(([k, v]) => [k, `${Math.round(v)}px`])));
 		}
 	};
+	const cancel = () => {
+		cleanup();
+		revert();
+	};
 	window.addEventListener('pointermove', move);
 	window.addEventListener('pointerup', up);
-	window.addEventListener('pointercancel', up);
+	window.addEventListener('pointercancel', cancel);
+	return cleanup;
 }

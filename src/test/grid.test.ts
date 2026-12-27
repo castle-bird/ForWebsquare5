@@ -1,7 +1,7 @@
 import * as assert from 'assert';
 import { findNode, parseXml, type XmlNode } from '../core/xmlModel';
 import { applyEdits } from '../core/edit';
-import { canMoveGridColumn, columnLayout, deleteGridColumns, editGridCells, moveGridColumn } from '../core/grid';
+import { addGridRow, canMoveGridColumn, columnLayout, deleteGridColumns, editGridCells, moveGridColumn } from '../core/grid';
 import { isMerged, mergeCells, unmergeCells } from '../core/merge';
 
 const XMLNS = 'xmlns:w2="http://www.inswave.com/websquare" xmlns:xf="http://www.w3.org/2002/xforms"';
@@ -132,5 +132,13 @@ suite('그리드 열 지우기·옮기기, 병합 풀기', () => {
 		const split = unmerge(merge(table, ['th1', 'td1']), 'th1');
 		assert.deepStrictEqual(rows(split), [['th1', '(새 칸)']]);
 		assert.ok(!split.includes('<w2:colspan>') && split.includes('<xf:group tagname="th" class="w2tb_th"></xf:group>'), '같은 태그·속성(id·이벤트 빼고), colspan 지움: ' + split);
+	});
+
+	test('병합 셀이 있는 행에 행 추가 시 논리 열 수만큼 컬럼을 만든다', () => {
+		const root = parseXml(GRID)!;
+		// hA(colSpan=2)와 hC(rowSpan=2)가 있는 1행 뒤는 hC가 1열을 덮으므로 2열
+		assert.strictEqual((addGridRow(GRID, root, grid(GRID), byId(root, 'hA').index).replacement.match(/<w2:column /g) ?? []).length, 2);
+		// hC가 끝난 2행 뒤는 덮인 열이 없으므로 전체 3열
+		assert.strictEqual((addGridRow(GRID, root, grid(GRID), byId(root, 'hA1').index).replacement.match(/<w2:column /g) ?? []).length, 3);
 	});
 });

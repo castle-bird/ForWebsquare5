@@ -84,7 +84,10 @@ interface ThemeColors { colors: Partial<Record<ColorKey, string>>; tokens: Parti
 const toHex = (css: string) => {
 	const [r, g, b, a = 1] = (css.match(/[\d.]+/g) ?? []).map(Number);
 	if (b === undefined || a === 0) { return undefined; }
-	return `#${[r, g, b].map(v => Math.round(v).toString(16).padStart(2, '0')).join('')}${a < 1 ? Math.round(a * 255).toString(16).padStart(2, '0') : ''}`;
+	// color-mix() 결과는 Chromium에서 `color(srgb 0..1 0..1 0..1 / a)`로 온다
+	const scale = css.startsWith('color(') ? 255 : 1;
+	const clamp = (v: number) => Math.max(0, Math.min(255, Math.round(v * scale)));
+	return `#${[r, g, b].map(v => clamp(v).toString(16).padStart(2, '0')).join('')}${a < 1 ? Math.max(0, Math.min(255, Math.round(a * 255))).toString(16).padStart(2, '0') : ''}`;
 };
 const fontOf = (st: CSSStyleDeclaration) => [st.fontStyle === 'italic' && 'italic', Number(st.fontWeight) >= 600 && 'bold', st.textDecorationLine.includes('underline') && 'underline'].filter(Boolean).join(' ');
 

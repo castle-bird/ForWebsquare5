@@ -254,12 +254,17 @@ export function parseSetCookie(header: string, url: string, now: number): ApiCoo
 			cookie.httpOnly = true;
 		}
 	}
-	if (cookie.secure && target.protocol !== 'https:' && host !== 'localhost' && host !== '127.0.0.1' && host !== '[::1]') { return undefined; }
+	if (cookie.secure && !isSecureOrigin(target)) { return undefined; }
 	if (maxAge !== undefined) { cookie.expires = maxAge <= 0 ? 0 : Math.min(now + maxAge * 1000, 8.64e15); }
 	return cookie;
 }
 
 const sameCookie = (a: ApiCookie, b: ApiCookie) => a.name === b.name && a.domain === b.domain && a.path === b.path;
+
+const isSecureOrigin = (target: URL) => {
+	const host = target.hostname.toLowerCase();
+	return target.protocol === 'https:' || host === 'localhost' || host === '127.0.0.1' || host === '[::1]';
+};
 const alive = (c: ApiCookie, now: number) => c.expires === undefined || c.expires > now;
 
 export function updateCookies(jar: readonly ApiCookie[], added: readonly ApiCookie[], removed: readonly ApiCookie[], now: number): ApiCookie[] {
@@ -279,7 +284,7 @@ export function updateCookies(jar: readonly ApiCookie[], added: readonly ApiCook
 export function storeCookies(jar: readonly ApiCookie[], setCookies: readonly string[], url: string, now: number): ApiCookie[] {
 	const target = cookieTarget(url);
 	const added = setCookies.map(h => parseSetCookie(h, url, now)).filter(c => c !== undefined)
-		.filter(c => target?.protocol === 'https:' || !jar.some(old => old.secure && sameCookie(old, c)));
+		.filter(c => (target && isSecureOrigin(target)) || !jar.some(old => old.secure && sameCookie(old, c)));
 	return updateCookies(jar, added, [], now);
 }
 
@@ -290,7 +295,7 @@ export function matchCookies(jar: readonly ApiCookie[], url: string, now: number
 	const host = target.hostname.toLowerCase(), path = target.pathname || '/';
 	return jar.filter(c => alive(c, now) && (c.hostOnly ? host === c.domain : domainMatch(host, c.domain))
 		&& (path === c.path || (path.startsWith(c.path) && (c.path.endsWith('/') || path[c.path.length] === '/')))
-		&& (!c.secure || target.protocol === 'https:'))
+		&& (!c.secure || isSecureOrigin(target)))
 		.sort((a, b) => b.path.length - a.path.length);
 }
 
@@ -390,16 +395,17 @@ export function insertDataCollection(req: ApiRequest, item: DataCollectionItem, 
 	}
 	const row = sampleRow(item, true);
 	const value = item.kind === 'dataList' ? [row] : row;
+	const mode = req.bodyMode === 'json' ? { bodyMode: 'json' as const } : withBodyMode(req, 'json');
 	if (req.body.trim()) {
 		try {
 			const parsed: unknown = JSON.parse(req.body);
 			if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
 				const edits = modify(req.body, [item.id], value, { formattingOptions: jsonFormatOptions });
-				return { bodyMode: 'json', body: applyEdits(req.body, edits) };
+				return { ...mode, body: applyEdits(req.body, edits) };
 			}
 		} catch { /* JSON이 아니면 새 객체로 대체 */ }
 	}
-	return { bodyMode: 'json', body: JSON.stringify({ [item.id]: value }, null, 2) };
+	return { ...mode, body: JSON.stringify({ [item.id]: value }, null, 2) };
 }
 
 /** 화면의 xf:submission마다 요청 초안: URL = {{baseUrl}} + action, Content-Type = mediatype, 본문은 ref가 가리키는 DataMap key·DataList column으로 만든 견본 */

@@ -26,7 +26,10 @@ const CLASS: Record<string, string> = { gridView: 'grid', tabControl: 'tabcontro
 const CONTAINERS = new Set(['group', 'section', 'article', 'nav', 'aside']);
 const ATTR: Record<string, string> = { colspan: 'colSpan', rowspan: 'rowSpan', for: 'htmlFor', value: 'defaultValue', readonly: 'readOnly', maxlength: 'maxLength' };
 const XHTML = 'http://www.w3.org/1999/xhtml';
-const DOCUMENT_TAGS = new Set(['html', 'head', 'body']);
+const FORBIDDEN_TAGS = new Set(['html', 'head', 'body', 'script', 'style', 'iframe', 'title', 'meta', 'link']);
+const VALID_TAG = /^[a-z][a-z0-9-]*$/;
+const safeTag = (tag: string) => VALID_TAG.test(tag) && !FORBIDDEN_TAGS.has(tag) ? tag : 'div';
+const UNSAFE_ATTRS = new Set(['style', 'key', 'ref', 'children', 'dangerouslySetInnerHTML']);
 const VOID = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'source', 'track', 'wbr']);
 
 type Renderer = (node: XmlNode, className: string, defs: ComponentDef[]) => ReactNode;
@@ -150,9 +153,9 @@ function renderNode(node: XmlNode, defs: ComponentDef[]): ReactNode {
 		return el(node, 'div', node.attrs.class ?? '', frameChildren(node.frame, defs), { 'data-wse-frame': 'udc' });
 	}
 	if (!def && node.ns === XHTML) {
-		// html·head·body는 React 19가 문서에 하나뿐인 요소로 다뤄 캔버스 밖(웹뷰 문서)에 붙이려 한다 → 정의가 없을 때(불러오는 중·정의 파일 없음) 화면이 통째로 빈다
-		const tag = localName(node.tag).toLowerCase();
-		return el(node, DOCUMENT_TAGS.has(tag) ? 'div' : tag, node.attrs.class ?? '', children(node, defs));
+		// html·head·body·script·style·iframe 등은 React 19 문서 호이스팅·실행 위험이 있어 div로 그린다
+		const tag = safeTag(localName(node.tag).toLowerCase());
+		return el(node, tag, node.attrs.class ?? '', children(node, defs));
 	}
 	if (!def) {
 		return engineIgnores(node, defs) ? null : el(node, 'div', 'wse-unknown', children(node, defs), {
@@ -237,7 +240,9 @@ function monthCalendar(n: XmlNode, className: string) {
 }
 
 function pageList(n: XmlNode, className: string) {
-	const pages = Array.from({ length: Number(n.attrs.pageSize) || 10 }, (_, i) => i + 1);
+	const raw = Number(n.attrs.pageSize);
+	const count = Number.isFinite(raw) && raw > 0 ? Math.min(100, Math.floor(raw)) : 10;
+	const pages = Array.from({ length: count }, (_, i) => i + 1);
 	return el(n, 'div', className, (
 		<table className="w2pageList_table"><tbody><tr>
 			<td className="w2pageList_control_pagePrev w2pageList_col_prevPage" />
@@ -533,7 +538,14 @@ function frameChildren(frame: XmlNode, defs: ComponentDef[]) {
 }
 
 function attributes(n: XmlNode) {
-	return Object.fromEntries((kid(n, 'attributes')?.children ?? []).map(a => [ATTR[localName(a.tag)] ?? localName(a.tag), a.text ?? '']));
+	const entries: [string, string][] = [];
+	for (const a of kid(n, 'attributes')?.children ?? []) {
+		const raw = localName(a.tag);
+		const key = ATTR[raw] ?? raw;
+		if (UNSAFE_ATTRS.has(key) || /^on/i.test(key) || /^data-wse/i.test(key)) { continue; }
+		entries.push([key, a.text ?? '']);
+	}
+	return Object.fromEntries(entries);
 }
 
 function items(n: XmlNode) {
@@ -541,7 +553,7 @@ function items(n: XmlNode) {
 }
 
 const labelOf = (n: XmlNode) => n.attrs.label ?? kid(n, 'label')?.text ?? n.text;
-const tagname = (n: XmlNode) => n.attrs.tagname?.toLowerCase() || 'div';
+const tagname = (n: XmlNode) => safeTag(n.attrs.tagname?.trim().toLowerCase() ?? 'div');
 const visible = (col: XmlNode) => col.attrs.hidden !== 'true';
 const num = (v: string | undefined, fallback: number) => Number(v) || fallback;
 

@@ -326,6 +326,8 @@ function App() {
 		}
 		setDataMenu(undefined);
 	};
+	// CSS가 다시 읽히면 이전 규칙 번호가 다른 규칙을 가리킬 수 있어 CSS 보기 메뉴를 닫는다
+	useEffect(() => { setDataMenu(m => m?.cssRules ? undefined : m); }, [styles]);
 	useEffect(() => {
 		const pending = pendingDataCreate.current;
 		if (!pending || !doc || doc.version === pending.version) { return; }
@@ -502,8 +504,11 @@ function App() {
 						</Fragment>)}
 					</Submenu>}
 					{dataMenu.cssRules && <Submenu label="CSS 보기">
-						{dataMenu.cssRules.length ? dataMenu.cssRules.map(i => <button key={i} role="menuitem"
-							onClick={() => { setDataMenu(undefined); post({ type: 'openCss', rules: [i] }); }}>{styles?.rules?.[i].file.split(/[\\/]/).at(-1)}</button>)
+						{dataMenu.cssRules.some(i => styles?.rules?.[i]) ? dataMenu.cssRules.flatMap(i => {
+							const rule = styles?.rules?.[i];
+							return rule ? [<button key={i} role="menuitem"
+								onClick={() => { setDataMenu(undefined); post({ type: 'openCss', rules: [i] }); }}>{rule.file.split(/[\\/]/).at(-1)}</button>] : [];
+						})
 							: <button role="menuitem" disabled>일치하는 CSS 없음</button>}
 					</Submenu>}
 					{(!dataMenu.mergeOnly || dataMenu.merge !== undefined || dataMenu.pasteAt !== undefined || dataMenu.wrap) && <div className="menu-separator" role="separator" />}

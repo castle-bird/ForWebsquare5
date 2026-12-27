@@ -67,7 +67,7 @@ export function pageHtml(page: PreviewPage, nonce: string): string {
 <html lang="ko">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'nonce-${nonce}'; connect-src 'self'; img-src 'self' data: https:; style-src 'unsafe-inline' https:; font-src 'self' data: https:">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; script-src 'nonce-${nonce}'; connect-src 'self'; img-src 'self' data: https:; style-src 'unsafe-inline' https:; font-src 'self' data: https:">
 <title>${page.title.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</title>
 <style>html, body { margin: 0; height: 100%; } #host { height: 100%; }</style>
 ${links}

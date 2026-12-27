@@ -38,11 +38,13 @@ function notVariable(parent: Node, key: string): boolean {
 		|| /^(ImportSpecifier|ExportSpecifier|MetaProperty)$/.test(parent.type);
 }
 
-function walk(node: Node, visit: (node: Node, parent: Node | undefined, key: string) => void, parent?: Node, key = '') {
-	visit(node, parent, key);
+function walk(node: Node, visit: (node: Node, parent: Node | undefined, key: string, inBinding: boolean) => void, parent?: Node, key = '', inBinding = false) {
+	visit(node, parent, key, inBinding);
 	for (const [k, v] of Object.entries(node)) {
+		const childBinding = bindingNames(node, k)
+			|| (inBinding && !(node.type === 'AssignmentPattern' && k === 'right') && !(node.type === 'Property' && k === 'key'));
 		for (const child of Array.isArray(v) ? v : [v]) {
-			if (child && typeof child === 'object' && typeof (child as Node).type === 'string') { walk(child as Node, visit, node, k); }
+			if (child && typeof child === 'object' && typeof (child as Node).type === 'string') { walk(child as Node, visit, node, k, childBinding); }
 		}
 	}
 }
@@ -73,11 +75,11 @@ export function renameIdRefs(text: string, root: XmlNode, node: XmlNode, from: s
 	}
 	const declared = new Set<string>(), defined = new Set<string>();
 	const refs: Node[] = [], strings: Node[] = [], members: Node[] = [];
-	walk(ast, (n, parent, key) => {
+	walk(ast, (n, parent, key, inBinding) => {
 		if (n.type === 'Identifier' && parent) {
 			const name = n.name as string;
-			if (bindingNames(parent, key)) { declared.add(name); }
-			if (name === from && !notVariable(parent, key) && !bindingNames(parent, key)) { refs.push(n); }
+			if (inBinding) { declared.add(name); }
+			else if (name === from && !notVariable(parent, key)) { refs.push(n); }
 		} else if (n.type === 'Literal' && n.value === from && parent?.type === 'CallExpression' && key === 'arguments' && (parent.arguments as Node[])[0] === n) {
 			const callee = parent.callee as Node;
 			const name = callee.type === 'MemberExpression' && !callee.computed ? (callee.property as Node).name : callee.type === 'Identifier' ? callee.name : undefined;

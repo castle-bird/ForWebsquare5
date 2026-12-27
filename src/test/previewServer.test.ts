@@ -9,11 +9,11 @@ import type { PreviewPage } from '../project/snapshot';
 const page = (text: string): PreviewPage => ({ title: 't', html: `<div class="wse-page"><p>${text}</p></div>`, css: ['.wse-page p{color:red}'] });
 
 /** 서버 주소(preview.url)에 상대 경로로 요청한다. headers로 Host 등을 바꿀 수 있다 */
-function get(url: string, headers: http.OutgoingHttpHeaders = {}): Promise<{ status: number; type?: string; body: string }> {
+function get(url: string, headers: http.OutgoingHttpHeaders = {}): Promise<{ status: number; type?: string; headers: http.IncomingHttpHeaders; body: string }> {
 	return new Promise((resolve, reject) => {
 		http.get(url, { headers }, res => {
 			let body = '';
-			res.setEncoding('utf8').on('data', chunk => body += chunk).on('end', () => resolve({ status: res.statusCode ?? 0, type: res.headers['content-type'], body }));
+			res.setEncoding('utf8').on('data', chunk => body += chunk).on('end', () => resolve({ status: res.statusCode ?? 0, type: res.headers['content-type'], headers: res.headers, body }));
 		}).on('error', reject);
 	});
 }
@@ -133,5 +133,17 @@ suite('미리보기 서버', () => {
 		server.dispose();
 		assert.strictEqual(closed, 0);
 		await assert.rejects(get(preview.url));
+	});
+
+	test('SVG 응답에 스크립트 차단 CSP를 붙이고 HTML 보안 헤더를 보낸다', async () => {
+		fs.writeFileSync(path.join(root, 'icon.svg'), '<svg xmlns="http://www.w3.org/2000/svg"/>');
+		preview.publish(page('보안'));
+		const htmlRes = await get(preview.url);
+		assert.strictEqual(htmlRes.headers['referrer-policy'], 'no-referrer');
+		assert.strictEqual(htmlRes.headers['cross-origin-resource-policy'], 'same-origin');
+		assert.strictEqual(htmlRes.headers['x-frame-options'], 'DENY');
+		const svgRes = await get(at('f/icon.svg'));
+		assert.strictEqual(svgRes.status, 200);
+		assert.match(String(svgRes.headers['content-security-policy']), /default-src 'none'/);
 	});
 });

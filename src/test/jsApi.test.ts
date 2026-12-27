@@ -121,6 +121,7 @@ suite('JS API extraction', () => {
 		assert.deepStrictEqual(jsApiLine(item, ['변환']), { text: '문자열 변환' });
 		assert.deepStrictEqual(jsApiLine(item, ['날짜']), { text: '날짜 형식 지원' });
 		assert.deepStrictEqual(jsApiLine(item, ['패턴']), { tag: 'fmt', text: 'string — 출력 패턴' });
+		assert.deepStrictEqual(jsApiLine(item, ['파일']), { tag: '파일', text: '/js/a.js' });
 	});
 
 	test('JSDoc 중괄호 없는 반환 타입과 메타 태그를 정리함', () => {

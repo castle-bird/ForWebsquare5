@@ -122,6 +122,11 @@ function ColorRow({ name, label, value, fallback, onColor, font, fontChanged, on
 	useEffect(() => setText(value ?? ''), [value]);
 	const changed = value !== undefined || !!fontChanged;
 	const shown = value ?? fallback;
+	const pickerHex = (hex?: string) => {
+		if (!hex) { return '#000000'; }
+		if (hex.length === 4 || hex.length === 5) { return `#${hex[1]}${hex[1]}${hex[2]}${hex[2]}${hex[3]}${hex[3]}`; }
+		return hex.length >= 7 ? hex.slice(0, 7) : '#000000';
+	};
 	const commit = (next: string) => {
 		const v = next.trim();
 		if (!v) { onColor(undefined); } else if (isColor(v)) { onColor(v); } else { setText(value ?? ''); }
@@ -130,7 +135,7 @@ function ColorRow({ name, label, value, fallback, onColor, font, fontChanged, on
 		<span className="theme-name">{label}</span>
 		<label className="theme-swatch" style={{ background: shown }} title="색 고르기">
 			{/* 색상 선택기는 반투명을 못 고른다: 고르면 #rrggbb, 반투명은 옆 칸에 #rrggbbaa로 */}
-			<input type="color" aria-label={`${label} 색 고르기`} value={(shown ?? '#000000').slice(0, 7)} onChange={e => onColor(e.target.value)} />
+			<input type="color" aria-label={`${label} 색 고르기`} value={pickerHex(shown)} onChange={e => onColor(e.target.value)} />
 		</label>
 		<input className="theme-hex" aria-label={`${label} 색 코드`} data-name={name} value={text} placeholder="테마 기본" spellCheck={false}
 			onChange={e => setText(e.target.value)} onBlur={e => commit(e.target.value)} />

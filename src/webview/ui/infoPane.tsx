@@ -1,5 +1,5 @@
 // Info 탭: 화면 정보(head의 meta_* 속성, 칸마다 화면이 쓰는 이름 — core/info `infoAttr`)와 개정 이력(History Meta Info). 입력칸을 벗어나면(Enter·blur) 바로 XML에 반영
-import { useEffect, useState, type KeyboardEvent } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { INFO_FIELDS, infoAttr, readHistory, type HistoryRow } from '../../core/info';
 import type { XmlNode } from '../../core/xmlModel';
 import { DateInput, formatDate } from './dateInput';
@@ -11,10 +11,14 @@ const HISTORY_COLUMNS: [keyof HistoryRow, string][] = [['no', '개정번호'], [
 
 function Field({ label, value, multiline, date, onCommit }: { label: string; value: string; multiline?: boolean; date?: boolean; onCommit(v: string): void }) {
 	const [draft, setDraft] = useState(value);
+	const skipBlur = useRef(false);
 	useEffect(() => setDraft(value), [value]);
-	const commit = () => { if (draft !== value) { onCommit(draft); } };
+	const commit = () => {
+		if (skipBlur.current) { skipBlur.current = false; return; }
+		if (draft !== value) { onCommit(draft); }
+	};
 	const keys = (e: KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>) => {
-		if (e.key === 'Escape') { setDraft(value); }
+		if (e.key === 'Escape') { skipBlur.current = true; setDraft(value); }
 		if (e.key === 'Escape' || e.key === 'Enter' && !multiline && !e.nativeEvent.isComposing) { e.preventDefault(); e.currentTarget.blur(); }
 	};
 	const props = { 'aria-label': label, value: draft, onBlur: commit, onKeyDown: keys };

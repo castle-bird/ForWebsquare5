@@ -144,7 +144,7 @@ export function parseUdcDocs(text: string): UdcDocs {
 		const name = get('name');
 		if (!name || !/^[\w.-]+$/.test(name)) { continue; }
 		if (tags.some(([k]) => k === 'property')) {
-			const [, order, category] = /^(?:(\d+)\.)?\s*(.*)$/.exec(get('category'))!;
+			const [, order, category] = /^(?:(\d+)\.)?\s*([^\n]*)/.exec(get('category')) ?? [];
 			const options = get('option').split(',').map(o => o.trim()).filter(Boolean);
 			docs.properties.push({
 				name, category: category || 'Basic & ETC', order: order ? Number(order) : 99,

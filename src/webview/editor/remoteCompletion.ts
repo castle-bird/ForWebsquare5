@@ -89,9 +89,9 @@ const TRIGGERS = ['.', '<', '@'];
  * `$1` → `${1}`, 선택지 `${1|a,b|}` → 첫 값, VS Code 이스케이프(`\$`·`\\`), CodeMirror가 자리로 읽는 `#{`
  * @public 웹뷰 테스트 하네스가 직접 불러 쓴다
  */
-export const toSnippet = (vs: string) => vs.replace(/\\([$}\\])|\$\{(\d+)\|([^,|}]*)[^}]*\|\}|\$(\d+)|#\{/g,
-	(_m, escaped?: string, choice?: string, first?: string, tabstop?: string) =>
-		escaped ? (escaped === '}' ? '\\}' : escaped) : choice ? `\${${choice}:${first}}` : tabstop ? `\${${tabstop}}` : '#\\{');
+export const toSnippet = (vs: string) => vs.replace(/\\\$\{|\\([$}\\])|\$\{(\d+)\|([^,|}]*)[^}]*\|\}|\$(\d+)|#\{/g,
+	(m, escaped?: string, choice?: string, first?: string, tabstop?: string) =>
+		m === '\\${' ? '$\\{' : escaped ? (escaped === '}' ? '\\}' : escaped) : choice ? `\${${choice}:${first}}` : tabstop ? `\${${tabstop}}` : '#\\{');
 
 const at = (view: EditorView, line: number, ch: number) => posAt(view.state.doc, line, ch);
 
@@ -117,7 +117,7 @@ const extraEdits = (view: EditorView, edits: CodeChange[] | undefined) => edits?
 function toCompletion(item: RemoteCompletion, rank: number, detail: Promise<RemoteCompletionDetail | undefined>, state: EditorState): Completion {
 	const md = (text: string) => colorDoc(renderMarkdown(text, codeHighlighter(state)), state);
 	// 자리(`$1`·`${…}`) 없는 스니펫(Java `getHour()` 등)은 글자로 넣는다: CodeMirror snippet은 자리가 없으면 커서를 안 옮겨 '.' 뒤에 남는다
-	const fields = item.snippet && /(^|[^\\])\$(\d|\{)/.test(item.insert);
+	const fields = item.snippet && /\$(\d|\{)/.test(item.insert.replace(/\\./g, ''));
 	const apply = fields ? snippet(toSnippet(item.insert)) : undefined;
 	const text = item.snippet ? item.insert.replace(/\\([$}\\])/g, '$1') : item.insert;
 	return {

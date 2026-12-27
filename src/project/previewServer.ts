@@ -3,7 +3,7 @@
 // 그림·폰트는 웹 루트 안의 정해진 확장자만 읽기 전용으로 내준다.
 import { randomBytes } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { stat } from 'node:fs/promises';
+import { realpath, stat } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import * as path from 'node:path';
@@ -120,7 +120,12 @@ export class PreviewServer {
 		const deny = (code: number) => { res.writeHead(code, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' }); res.end(); };
 		// 로컬 주소로 부른 요청만(DNS 리바인딩 방어)
 		if (req.method !== 'GET' || ![`127.0.0.1:${this.port}`, `localhost:${this.port}`].includes(req.headers.host ?? '')) { return deny(403); }
-		const pathname = new URL(req.url ?? '/', 'http://127.0.0.1').pathname;
+		let pathname: string;
+		try {
+			pathname = new URL(req.url ?? '/', 'http://127.0.0.1').pathname;
+		} catch {
+			return deny(400);
+		}
 		// 브라우저가 알아서 찾는 아이콘: 콘솔에 404가 남지 않게 빈 응답
 		if (pathname === '/favicon.ico') { return deny(204); }
 		const match = /^\/p\/([0-9a-f]{32})\/(.*)$/.exec(pathname);
@@ -129,7 +134,10 @@ export class PreviewServer {
 		const rest = match[2];
 		if (rest === '') {
 			const nonce = randomBytes(16).toString('base64');
-			res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
+			res.writeHead(200, {
+				'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff',
+				'Referrer-Policy': 'no-referrer', 'Cross-Origin-Resource-Policy': 'same-origin', 'X-Frame-Options': 'DENY',
+			});
 			res.end(pageHtml(entry.page, nonce));
 		} else if (rest === 'events') {
 			res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', 'Connection': 'keep-alive' });
@@ -161,10 +169,14 @@ export class PreviewServer {
 		const type = ASSET_TYPES[path.extname(relative).toLowerCase()];
 		const file = path.resolve(webRoot, relative);
 		if (!type || relative.includes('\0') || !isInside(file, path.resolve(webRoot))) { return deny(404); }
-		void stat(file).then(info => {
-			if (!info.isFile()) { return deny(404); }
-			res.writeHead(200, { 'Content-Type': type, 'Content-Length': info.size, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
-			createReadStream(file).on('error', () => res.destroy()).pipe(res);
+		void Promise.all([stat(file), realpath(file), realpath(webRoot)]).then(([info, realFile, realRoot]) => {
+			if (!info.isFile() || !isInside(realFile, realRoot)) { return deny(404); }
+			res.writeHead(200, {
+				'Content-Type': type, 'Content-Length': info.size, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff',
+				'Referrer-Policy': 'no-referrer', 'Cross-Origin-Resource-Policy': 'same-origin',
+				...type === 'image/svg+xml' && { 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'" },
+			});
+			createReadStream(realFile).on('error', () => res.destroy()).pipe(res);
 		}, () => deny(404));
 	}
 }

@@ -60,12 +60,16 @@ export async function stylesheetFiles(webRoot: string, screenFile: string, scree
 	const earlyImports = designImports.length ? designImports : (config?.earlyImportList ?? '').split(',').map(s => s.trim()).filter(Boolean);
 	let skin: { file: string; root: string } | undefined;
 	if (config?.value) {
-		const files = skinFiles(webRoot, config.value, skinPath);
-		const local = await firstFile(files);
-		skin = { file: local ?? files[0], root: webRoot };
-		const fallback = !local && engineRoot ? await firstFile(skinFiles(engineRoot, config.value)) : undefined;
-		if (fallback && engineRoot) {
-			skin = { file: fallback, root: engineRoot };
+		try {
+			const files = skinFiles(webRoot, config.value, skinPath);
+			const local = await firstFile(files);
+			skin = { file: local ?? files[0], root: webRoot };
+			const fallback = !local && engineRoot ? await firstFile(skinFiles(engineRoot, config.value)) : undefined;
+			if (fallback && engineRoot) {
+				skin = { file: fallback, root: engineRoot };
+			}
+		} catch {
+			invalid?.push(skinPath ? `${skinPath}/${config.value}` : config.value);
 		}
 	}
 	const screenUrl = webPath(webRoot, screenFile);
@@ -90,7 +94,7 @@ export async function stylesheetFiles(webRoot: string, screenFile: string, scree
 export function scopeCss(css: string, file: string, webRoot: string, toUri: (fsPath: string) => string, imports?: string[], errors?: string[], sources?: CssRuleSource[]): string {
 	const root = parse(css, file, errors);
 	const base = webPath(webRoot, file);
-	root.walkAtRules('import', a => {
+	root.walkAtRules(/^import$/i, a => {
 		const first = valueParser(a.params).nodes.find(n => n.type !== 'space' && n.type !== 'comment');
 		const href = first?.type === 'function' && first.value.toLowerCase() === 'url'
 			? first.nodes.find(n => n.type !== 'space' && n.type !== 'comment')?.value : first?.value;
@@ -102,18 +106,24 @@ export function scopeCss(css: string, file: string, webRoot: string, toUri: (fsP
 	root.walkRules(rule => {
 		const selector = rule.selector;
 		let match = '';
-		rule.selector = selectorParser(selectors => {
-			selectors.walkPseudos(n => { if (n.value === ':root') { n.value = ':host'; } });
-			selectors.walkTags(n => {
-				if (n.value === 'html') { n.replaceWith(selectorParser.pseudo({ value: ':host' })); }
-				if (n.value === 'body') { n.replaceWith(selectorParser.className({ value: 'wse-page' })); }
-			});
-			if (sources) {
-				const matcher = selectors.clone();
-				matcher.walkPseudos(n => { if (n.value === ':host') { n.replaceWith(selectorParser.className({ value: 'wse-view' })); } });
-				match = matcher.toString();
-			}
-		}).processSync(rule.selector);
+		try {
+			rule.selector = selectorParser(selectors => {
+				selectors.walkPseudos(n => { if (n.value.toLowerCase() === ':root') { n.value = ':host'; } });
+				selectors.walkTags(n => {
+					const tag = n.value.toLowerCase();
+					if (tag === 'html') { n.replaceWith(selectorParser.pseudo({ value: ':host' })); }
+					if (tag === 'body') { n.replaceWith(selectorParser.className({ value: 'wse-page' })); }
+				});
+				if (sources) {
+					const matcher = selectors.clone();
+					matcher.walkPseudos(n => { if (n.value.toLowerCase() === ':host') { n.replaceWith(selectorParser.className({ value: 'wse-view' })); } });
+					match = matcher.toString();
+				}
+			}).processSync(rule.selector);
+		} catch (e) {
+			errors?.push(`${path.basename(file)}${rule.source?.start ? `:${rule.source.start.line}` : ''}: ${e instanceof Error ? e.message : String(e)}`);
+			return;
+		}
 		if (sources && rule.source?.start) {
 			const decls: [string, string][] = [];
 			for (const node of rule.nodes) {
@@ -126,9 +136,10 @@ export function scopeCss(css: string, file: string, webRoot: string, toUri: (fsP
 				let keyframes = false;
 				for (let parent: typeof rule.parent | Root['parent'] = rule.parent; parent; parent = parent.parent) {
 					if (parent.type !== 'atrule') { continue; }
-					if (parent.name === 'media') { media.push(parent.params); }
-					if (parent.name === 'supports') { supports.push(parent.params); }
-					keyframes ||= parent.name.endsWith('keyframes');
+					const atName = parent.name.toLowerCase();
+					if (atName === 'media') { media.push(parent.params); }
+					if (atName === 'supports') { supports.push(parent.params); }
+					keyframes ||= atName.endsWith('keyframes');
 				}
 				if (!keyframes) {
 					sources.push({ file, line: rule.source.start.line - 1, ch: rule.source.start.column - 1, selector, match, media, supports, decls });

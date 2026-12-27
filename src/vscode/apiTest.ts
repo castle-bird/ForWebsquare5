@@ -74,16 +74,20 @@ const secretKey = () => (secretId ??= (async () => {
 	return `for-websquare5.apiTest.secrets.${id}`;
 })().catch((error: unknown) => { secretId = undefined; throw error; }));
 
+const parseJson = (raw: string): unknown => { try { return JSON.parse(raw); } catch { return undefined; } };
+
 /** 예전 workspaceState를 보안 저장소에 먼저 옮긴 뒤 평문을 제거한다 */
 async function loadConfig(): Promise<ApiConfig> {
 	if (!store) { return readConfig(undefined); }
 	const key = await secretKey();
 	const saved = await store.secrets.get(`${key}.config`);
+	const parsed = saved === undefined ? undefined : parseJson(saved);
+	const validSaved = parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : undefined;
 	const previous = store.workspace.get(CONFIG_KEY);
-	const config = readConfig(saved === undefined ? previous : JSON.parse(saved));
+	const config = readConfig(validSaved ?? previous);
 	if (previous !== undefined) {
-		if (saved === undefined) {
-			const legacy = JSON.parse(await store.secrets.get(key) ?? '{}') as Record<string, Record<string, string>>;
+		if (validSaved === undefined) {
+			const legacy = parseJson(await store.secrets.get(key) ?? '{}') as Record<string, Record<string, string>> | undefined;
 			for (const env of config.environments) {
 				for (const v of env.variables) {
 					if (v.secret && typeof legacy?.[env.name]?.[v.key] === 'string') { v.value = legacy[env.name][v.key]; }
@@ -99,9 +103,10 @@ async function loadConfig(): Promise<ApiConfig> {
 
 async function saveConfig(value: unknown): Promise<ApiConfig> {
 	const config = readConfig(value);
-	await store!.secrets.store(`${await secretKey()}.config`, JSON.stringify(config));
-	await store!.secrets.delete(await secretKey());
-	await store!.workspace.update(CONFIG_KEY, undefined);
+	if (!store) { return config; }
+	await store.secrets.store(`${await secretKey()}.config`, JSON.stringify(config));
+	await store.secrets.delete(await secretKey());
+	await store.workspace.update(CONFIG_KEY, undefined);
 	return config;
 }
 
@@ -110,13 +115,13 @@ const screenKey = async (screen: string) => `${await secretKey()}.screen.${creat
 async function loadScreenRequests(screen: string): Promise<SavedRequest[]> {
 	if (!store) { return []; }
 	const saved = await store.secrets.get(await screenKey(screen));
-	return saved === undefined ? [] : readRequests(JSON.parse(saved));
+	return saved === undefined ? [] : readRequests(parseJson(saved));
 }
 
 async function loadShared(): Promise<SavedRequest[]> {
 	if (!store) { return []; }
 	const saved = await store.secrets.get(`${await secretKey()}.shared`);
-	return saved === undefined ? [] : readRequests(JSON.parse(saved));
+	return saved === undefined ? [] : readRequests(parseJson(saved));
 }
 
 async function saveShared(requests: SavedRequest[]): Promise<void> {
@@ -128,7 +133,7 @@ async function saveShared(requests: SavedRequest[]): Promise<void> {
 async function loadEdits(screen: string): Promise<Record<string, ApiRequest>> {
 	if (!store) { return {}; }
 	const saved = await store.secrets.get(`${await screenKey(screen)}.edits`);
-	return saved === undefined ? {} : readEdits(JSON.parse(saved));
+	return saved === undefined ? {} : readEdits(parseJson(saved));
 }
 
 async function saveEdits(screen: string, edits: Record<string, ApiRequest>): Promise<void> {
@@ -322,7 +327,7 @@ export async function executeRequest(req: ResolvedRequest, options: SendOptions)
 				}
 			}
 			const type = String(res.headers['content-type'] ?? '');
-			const read = await readBody(res, options.maxBytes ?? MAX_BODY_BYTES, options.fullFile && (() => options.fullFile!(type)));
+			const read = await readBody(res, options.maxBytes ?? MAX_BODY_BYTES, method === 'HEAD', options.fullFile && (() => options.fullFile!(type)));
 			const binary = !!type && !TEXT_TYPE.test(type) && read.bytes.length > 0;
 			return {
 				status: res.statusCode ?? 0, statusText: res.statusMessage ?? '', url, setCookies, redirects,
@@ -360,8 +365,9 @@ function requestOnce(url: URL, method: string, headers: [string, string][], body
 }
 
 /** 압축을 풀며 읽다가 한도를 넘으면 앞부분만 남긴다. fullFile이 있으면 전체를 그 파일에 이어 받고(MAX_FULL_BYTES까지), 없으면 응답을 닫는다 */
-async function readBody(res: http.IncomingMessage, maxBytes: number, fullFile?: () => string): Promise<{ bytes: Buffer; size: number; truncated: boolean; file?: string }> {
-	const encoding = String(res.headers['content-encoding'] ?? '').trim().toLowerCase();
+async function readBody(res: http.IncomingMessage, maxBytes: number, head: boolean, fullFile?: () => string): Promise<{ bytes: Buffer; size: number; truncated: boolean; file?: string }> {
+	const empty = head || res.statusCode === 204 || res.statusCode === 304;
+	const encoding = empty ? '' : String(res.headers['content-encoding'] ?? '').trim().toLowerCase();
 	const stream: Readable = encoding === 'gzip' || encoding === 'x-gzip' ? res.pipe(zlib.createGunzip())
 		: encoding === 'deflate' ? res.pipe(zlib.createInflate()) : encoding === 'br' ? res.pipe(zlib.createBrotliDecompress()) : res;
 	if (stream !== res) { res.on('error', e => stream.destroy(e)); }
@@ -372,21 +378,39 @@ async function readBody(res: http.IncomingMessage, maxBytes: number, fullFile?: 
 			const remaining = maxBytes - size;
 			size += chunk.length;
 			if (chunk.length > remaining) {
-				const head = Buffer.concat([...chunks, chunk.subarray(0, remaining)]);
+				const headBytes = Buffer.concat([...chunks, chunk.subarray(0, remaining)]);
 				const file = fullFile?.();
-				if (!file) { return { bytes: head, size, truncated: true }; }
+				if (!file) { return { bytes: headBytes, size, truncated: true }; }
 				const out = fs.createWriteStream(file);
-				const write = async (data: Buffer) => { if (!out.write(data)) { await once(out, 'drain'); } };
-				for (const c of chunks) { await write(c); }
-				await write(chunk);
-				for await (const rest of stream as AsyncIterable<Buffer>) {
-					if (size + rest.length > MAX_FULL_BYTES) { break; }
-					size += rest.length;
-					await write(rest);
+				let writeError: Error | undefined;
+				let completed = false;
+				const closed = new Promise<void>(resolve => out.once('close', resolve));
+				out.on('error', e => { writeError = e; });
+				const write = async (data: Buffer) => {
+					if (writeError) { throw writeError; }
+					if (!out.write(data)) { await once(out, 'drain'); }
+				};
+				try {
+					for (const c of chunks) { await write(c); }
+					await write(chunk);
+					for await (const rest of stream as AsyncIterable<Buffer>) {
+						if (size + rest.length > MAX_FULL_BYTES) { break; }
+						size += rest.length;
+						await write(rest);
+					}
+					if (writeError) { throw writeError; }
+					out.end();
+					await closed;
+					if (writeError) { throw writeError; }
+					completed = true;
+					return { bytes: headBytes, size, truncated: true, file };
+				} finally {
+					if (!completed) {
+						out.destroy();
+						fullFiles.delete(file);
+						try { fs.rmSync(file, { force: true }); } catch { /* 이미 지워졌거나 잠김 */ }
+					}
 				}
-				out.end();
-				await once(out, 'close');
-				return { bytes: head, size, truncated: true, file };
 			}
 			chunks.push(chunk);
 		}

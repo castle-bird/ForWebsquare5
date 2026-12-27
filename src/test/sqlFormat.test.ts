@@ -14,6 +14,8 @@ suite('SQL 선택 포맷', () => {
 		const out = formatMapperSql('select * from t where id &gt;= #{from} and id &lt;= #{to}', options);
 		assert.ok(out.includes('&lt;=') && out.includes('#{from}') && out.includes('#{to}'));
 		assert.equal(out.includes('<'.concat('=')), false);
+		const entities = formatMapperSql("select '&quot;a&quot;', '&apos;', '&#39;', '&amp;quot;' from t", options);
+		assert.ok(entities.includes('&quot;a&quot;') && entities.includes('&apos;') && entities.includes('&#39;') && entities.includes('&amp;quot;'));
 	});
 	test('XML 주석은 태그로 보지 않고 그대로 보존하며 SQL 주석(--)도 읽는다', () => {
 		const text = ['<!-- 메모 -->', 'UPDATE t SET a = #{a}, -- 첫째', ' b = #{b} -- 둘째', 'WHERE id = #{id}'].join('\n');

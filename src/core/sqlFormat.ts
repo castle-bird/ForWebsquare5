@@ -18,10 +18,19 @@ export function hasXmlTag(text: string): boolean {
 	return /<(?:\/?[A-Za-z?]|!(?!--))/.test(text.replace(xmlComment, ''));
 }
 
-/** 매퍼 XML 글자에서 SQL로 바꾸고(XML 주석은 자리표시자로 보호, 엔티티는 풀기), 정리한 뒤 되돌린다 */
+/** 매퍼 XML 글자에서 SQL로 바꾸고(XML 주석·기존 엔티티는 자리표시자로 보호, lt/gt/amp는 풀기), 정리한 뒤 되돌린다 */
 export function formatMapperSql(text: string, options: SqlFormatOptions): string {
 	const comments: string[] = [];
+	const entities: string[] = [];
+	let entTag = '__WSE_ENT_';
+	while (text.includes(entTag)) { entTag += '_'; }
 	const sql = text.replace(xmlComment, found => `/*XMLC${comments.push(found) - 1}*/`)
+		.replace(/&(?:quot|apos|#\d+|#x[\da-fA-F]+);/g, found => `${entTag}${entities.push(found) - 1}__`)
 		.replace(/&(lt|gt|amp);/g, (_, name: string) => ({ lt: '<', gt: '>', amp: '&' })[name] as string);
-	return formatSqlText(sql, options).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/\/\*XMLC(\d+)\*\//g, (_, index: string) => comments[Number(index)]);
+	const entRe = new RegExp(`${entTag}(\\d+)__`, 'g');
+	return formatSqlText(sql, options)
+		.replace(/&/g, '&amp;')
+		.replace(/</g, '&lt;')
+		.replace(entRe, (match, index: string) => entities[Number(index)] ?? match)
+		.replace(/\/\*XMLC(\d+)\*\//g, (match, index: string) => comments[Number(index)] ?? match);
 }

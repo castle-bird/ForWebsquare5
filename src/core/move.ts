@@ -25,6 +25,7 @@ export function movedIndexes(root: XmlNode, dragged: number[], target: number, p
 	const all = Array.from({ length: root.index + sizeOf(root) }, (_, i) => i);
 	const rest = all.filter(i => !moved.has(i)), at = position === 'before' ? t.index : t.index + sizeOf(t);
 	const cut = rest.findIndex(i => i >= at);
-	const order = cut < 0 ? [...rest, ...moved] : [...rest.slice(0, cut), ...[...moved].sort((a, b) => a - b), ...rest.slice(cut)];
+	const sorted = [...moved].sort((a, b) => a - b);
+	const order = cut < 0 ? [...rest, ...sorted] : [...rest.slice(0, cut), ...sorted, ...rest.slice(cut)];
 	return new Map(order.map((old, now) => [old, now]));
 }

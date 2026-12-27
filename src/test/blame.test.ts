@@ -10,5 +10,6 @@ suite('Git blame', () => {
 		assert.deepStrictEqual(sliceBlame(b, 1, 2), { authors: ['홍길동', 'Kim Lee'], author: [1, -1], time: [1791443909, 1791443909] });
 		assert.strictEqual(lineOfOffset('x\r\ny\nz', 5), 2);
 		assert.strictEqual(lineOfOffset('xyz', 2), 0);
+		assert.deepStrictEqual(parseBlame(out.replaceAll('\n', '\r\n')), b, 'CRLF 출력도 동일하게 읽는다');
 	});
 });

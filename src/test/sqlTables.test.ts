@@ -136,4 +136,19 @@ suite('sqlTables (node-sql-parser)', () => {
 		const ms = await extractMapperTables([mssqlXml], 'mssql');
 		assert.deepStrictEqual(ms.tables.map(t => [t.name, t.crud]), [['dbo.Users', ['R']]]);
 	});
+
+	test('trim prefixOverrides·서브쿼리 계층쿼리·문자열 안 주석 기호를 보존한다', async () => {
+		const trimXml = `<mapper namespace="m"><select id="s">SELECT a FROM users <trim prefix="WHERE" prefixOverrides="AND |OR ">AND id = #{id}</trim></select><select id="s2">SELECT a FROM <trim prefixOverrides="AND |OR ">orders</trim></select></mapper>`;
+		const trimRes = await extractMapperTables([trimXml], 'oracle');
+		assert.deepStrictEqual([trimRes.failed, trimRes.tables.map(t => t.name).sort()], [0, ['orders', 'users']]);
+
+		const subXml = `<mapper namespace="m"><select id="s">SELECT a.id, b.name FROM (SELECT id FROM dept START WITH ABS(1) = 1 CONNECT BY PRIOR id = "p)id") a JOIN emp b ON a.id = b.dept_id</select></mapper>`;
+		const subRes = await extractMapperTables([subXml], 'oracle');
+		assert.strictEqual(subRes.failed, 0);
+		assert.deepStrictEqual(subRes.tables.map(t => t.name).sort(), ['dept', 'emp']);
+
+		const strXml = `<mapper namespace="m"><select id="s">SELECT '--' AS dash, name -- cr\rFROM items WHERE code != '/*ok*/'</select></mapper>`;
+		const strRes = await extractMapperTables([strXml], 'oracle');
+		assert.deepStrictEqual([strRes.failed, strRes.tables.map(t => t.name)], [0, ['items']]);
+	});
 });

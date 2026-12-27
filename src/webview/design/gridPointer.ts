@@ -3,7 +3,7 @@ import { useEffect, useRef, type PointerEvent as ReactPointerEvent, type RefObje
 import { localName, nodeAt, pathTo, type XmlNode } from '../../core/xmlModel';
 import { edgeSpeed } from '../ui/edgeScroll';
 import { capturePointer } from '../ui/pointerCapture';
-import { pick, wseIndex } from './canvasDom';
+import { node, pick, wseIndex } from './canvasDom';
 
 /**
  * 그리드 칸을 누른 채 끌면 누른 칸부터 지금 칸까지 직사각형 안의 칸을 모두 고른다(엑셀처럼, 같은 header·gBody 등 안에서만).
@@ -19,7 +19,7 @@ export function useCellRange(body: XmlNode, page: RefObject<HTMLDivElement | nul
 	};
 	/** 두 칸(anchor·index, 같은 owner=header·gBody 등 안)을 모서리로 하는 직사각형 안의 칸 번호들. 못 재면 undefined */
 	const between = (anchor: number, index: number, ownerIndex: number) => {
-		const rect = (i: number) => page.current?.querySelector(`[data-wse="${i}"]`)?.getBoundingClientRect();
+		const rect = (i: number) => page.current?.querySelector(node(i))?.getBoundingClientRect();
 		const a = rect(anchor), b = rect(index), owner = nodeAt(body, ownerIndex);
 		if (!a || !b || !owner) { return undefined; }
 		const box = { left: Math.min(a.left, b.left), right: Math.max(a.right, b.right), top: Math.min(a.top, b.top), bottom: Math.max(a.bottom, b.bottom) };
@@ -91,7 +91,7 @@ export function useCellRange(body: XmlNode, page: RefObject<HTMLDivElement | nul
 			// 글자 선택·그리드 끌기가 시작되지 않게(click·dblclick은 그대로 온다)
 			e.preventDefault();
 			const index = cell.path.at(-1)!.index;
-			const scroller = page.current?.querySelector<HTMLElement>(`[data-wse="${cell.grid.index}"]`) ?? undefined;
+			const scroller = page.current?.querySelector<HTMLElement>(node(cell.grid.index)) ?? undefined;
 			drag.current = { anchor: index, owner: cell.path.at(-3)!.index, last: index, scroller, x: e.clientX, y: e.clientY };
 		},
 		onPointerMove: (e: ReactPointerEvent<HTMLDivElement>) => {

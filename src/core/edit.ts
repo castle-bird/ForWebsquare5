@@ -195,6 +195,9 @@ export function deleteNode(text: string, node: XmlNode): TextEdit {
 }
 
 export function setText(text: string, node: XmlNode, value: string): TextEdit | undefined {
+	if (INVALID_XML_CHAR.test(value)) {
+		throw new Error('XML에 넣을 수 없는 제어 문자가 있습니다.');
+	}
 	const tagEnd = startTagEnd(text, node.start);
 	const escaped = escapeText(value);
 	if (text[tagEnd - 1] === '/') {
@@ -203,11 +206,12 @@ export function setText(text: string, node: XmlNode, value: string): TextEdit | 
 	const contentStart = tagEnd + 1;
 	const contentEnd = node.children.length ? node.children[0].start : text.lastIndexOf('</', node.end - 1);
 	const region = text.slice(contentStart, contentEnd);
-	const cdata = /<!\[CDATA\[([\s\S]*?)\]\]>/.exec(region);
+	const cdata = /<!\[CDATA\[([\s\S]*?)\]\]>(?:<!\[CDATA\[[\s\S]*?\]\]>)*/.exec(region);
 	if (cdata) {
 		const start = contentStart + cdata.index + '<![CDATA['.length;
+		const end = contentStart + cdata.index + cdata[0].length - ']]>'.length;
 		const replacement = splitCdata(value);
-		return cdata[1] === replacement ? undefined : { start, end: start + cdata[1].length, replacement };
+		return text.slice(start, end) === replacement ? undefined : { start, end, replacement };
 	}
 	const [, lead, body, trail] = /^(\s*)([\s\S]*?)(\s*)$/.exec(region)!;
 	const start = contentStart + lead.length;

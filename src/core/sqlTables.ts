@@ -123,14 +123,20 @@ function flattenMyBatisNode(node: ChildNode, fragments: Map<string, Element>, de
 	}
 	if (tag === 'trim') {
 		let body = inner.trim();
-		const prefixOver = node.attribs.prefixoverrides?.split('|').map(s => s.trim()).filter(Boolean) ?? [];
-		const suffixOver = node.attribs.suffixoverrides?.split('|').map(s => s.trim()).filter(Boolean) ?? [];
-		for (const p of prefixOver) {
-			const re = new RegExp(`^${p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`, 'i');
+		const prefixOver = (node.attribs.prefixOverrides ?? node.attribs.prefixoverrides)?.split('|').filter(s => s.trim()) ?? [];
+		const suffixOver = (node.attribs.suffixOverrides ?? node.attribs.suffixoverrides)?.split('|').filter(s => s.trim()) ?? [];
+		for (const raw of prefixOver) {
+			const p = raw.trimStart();
+			const esc = p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+$/, '\\s+');
+			const boundary = /\w$/.test(p) ? '\\b' : '';
+			const re = new RegExp(`^${esc}${boundary}`, 'i');
 			if (re.test(body)) { body = body.replace(re, '').trimStart(); break; }
 		}
-		for (const s of suffixOver) {
-			const re = new RegExp(`${s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i');
+		for (const raw of suffixOver) {
+			const s = raw.trimEnd();
+			const esc = s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/^\s+/, '\\s+');
+			const boundary = /^\w/.test(s) ? '\\b' : '';
+			const re = new RegExp(`${boundary}${esc}$`, 'i');
 			if (re.test(body)) { body = body.replace(re, '').trimEnd(); break; }
 		}
 		if (!body) { return ' '; }
@@ -147,25 +153,41 @@ function flattenMyBatisNode(node: ChildNode, fragments: Map<string, Element>, de
 
 /** MyBatis 파라미터(#{}, ${})와 Oracle 특유 구문을 표준 파서가 이해할 수 있게 전처리한다 */
 function sanitizeSql(raw: string): string {
-	let sql = raw.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/--[^\r\n]*/g, ' ');
-	// 문자열 리터럴 안의 #{...}·${...}는 일반 글자로 바꾸고, 밖의 파라미터는 위치에 맞는 안전한 토큰으로 치환
+	// 문자열 리터럴 밖의 주석(/*...*/, --...)을 제거하고, 파라미터(#{}, ${})를 위치에 맞는 안전한 토큰으로 치환
 	let out = '';
 	let inQuote = false;
-	for (let i = 0; i < sql.length; i++) {
-		const ch = sql[i];
+	for (let i = 0; i < raw.length; i++) {
+		const ch = raw[i];
 		if (ch === '\'') {
+			if (inQuote && raw[i + 1] === '\'') {
+				out += '\'\'';
+				i++;
+				continue;
+			}
 			inQuote = !inQuote;
 			out += ch;
 			continue;
 		}
-		if ((ch === '#' || ch === '$') && sql[i + 1] === '{') {
-			const end = sql.indexOf('}', i + 2);
+		if (!inQuote && ch === '/' && raw[i + 1] === '*') {
+			const end = raw.indexOf('*/', i + 2);
+			out += ' ';
+			i = end < 0 ? raw.length : end + 1;
+			continue;
+		}
+		if (!inQuote && ch === '-' && raw[i + 1] === '-') {
+			i += 2;
+			while (i < raw.length && raw[i] !== '\n' && raw[i] !== '\r') { i++; }
+			out += ' ';
+			continue;
+		}
+		if ((ch === '#' || ch === '$') && raw[i + 1] === '{') {
+			const end = raw.indexOf('}', i + 2);
 			if (end > i) {
 				if (inQuote) {
 					out += 'p';
 				} else if (ch === '$') {
 					const before = out.trimEnd();
-					const after = sql.slice(end + 1).trimStart();
+					const after = raw.slice(end + 1).trimStart();
 					// FROM/JOIN/테이블 접두사나 ORDER/GROUP BY 자리면 식별자로, 아니면 리터럴로
 					out += /(?:FROM|JOIN|INTO|UPDATE|ORDER\s+BY|GROUP\s+BY)\s*$/i.test(before) || after.startsWith('.') ? '_param' : `'1'`;
 				} else {
@@ -177,12 +199,7 @@ function sanitizeSql(raw: string): string {
 		}
 		out += ch;
 	}
-	sql = out
-		// Oracle 구식 외부 조인 기호 (+) 제거
-		.replace(/\(\s*\+\s*\)/g, '')
-		// Oracle 계층 쿼리 절 제거(앞쪽 SELECT·FROM·JOIN·WHERE만 파싱)
-		.replace(/\bSTART\s+WITH\b[\s\S]*?(?=\bORDER\b|\bGROUP\b|\bUNION\b|$)/gi, ' ')
-		.replace(/\bCONNECT\s+BY\b[\s\S]*?(?=\bORDER\b|\bGROUP\b|\bUNION\b|$)/gi, ' ')
+	const sql = stripHierarchicalClauses(out.replace(/\(\s*\+\s*\)/g, ''))
 		.replace(/\bORDER\s+SIBLINGS\s+BY\b/gi, 'ORDER BY')
 		// 빈 쉼표·연속 AND/OR 정리
 		.replace(/,\s*(?=(?:FROM|WHERE|SET|GROUP|ORDER|HAVING|LIMIT|\)|$))/gi, ' ')
@@ -190,6 +207,64 @@ function sanitizeSql(raw: string): string {
 		.trim()
 		.replace(/;+$/, '');
 	return sql;
+}
+
+/** Oracle START WITH / CONNECT BY 절을 괄호 깊이를 추적해 제거한다(함수 괄호·인용 식별자 안 `)`는 통과, 바깥 서브쿼리 `)`에서 멈춤) */
+function stripHierarchicalClauses(sql: string): string {
+	let out = '', quote = '';
+	const clauseRe = /\b(?:START\s+WITH|CONNECT\s+BY)\b/iy;
+	const stopRe = /\b(?:ORDER|GROUP|UNION)\b/iy;
+	for (let i = 0; i < sql.length;) {
+		const ch = sql[i];
+		if (quote) {
+			out += ch;
+			if (ch === quote) {
+				if (sql[i + 1] === quote) { out += ch; i += 2; continue; }
+				quote = '';
+			}
+			i++;
+			continue;
+		}
+		if (ch === '\'' || ch === '"') {
+			quote = ch;
+			out += ch;
+			i++;
+			continue;
+		}
+		if (i === 0 || !/\w/.test(sql[i - 1])) {
+			clauseRe.lastIndex = i;
+			if (clauseRe.test(sql)) {
+				let depth = 0, q = '';
+				i = clauseRe.lastIndex;
+				while (i < sql.length) {
+					const c = sql[i];
+					if (q) {
+						if (c === q) {
+							if (sql[i + 1] === q) { i += 2; continue; }
+							q = '';
+						}
+						i++;
+						continue;
+					}
+					if (c === '\'' || c === '"') { q = c; i++; continue; }
+					if (c === '(') { depth++; }
+					else if (c === ')') {
+						if (depth === 0) { break; }
+						depth--;
+					} else if (depth === 0 && !/\w/.test(sql[i - 1])) {
+						stopRe.lastIndex = i;
+						if (stopRe.test(sql)) { break; }
+					}
+					i++;
+				}
+				out += ' ';
+				continue;
+			}
+		}
+		out += ch;
+		i++;
+	}
+	return out;
 }
 
 interface AstNode {

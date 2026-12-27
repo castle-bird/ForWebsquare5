@@ -43,6 +43,8 @@ suite('id 바꾸기: Script·핸들러', () => {
 		const shadow = rename(screen('function f(btnSave) { btnSave.x(); }\nscwin.btnSave_onclick = function () {};'), 'btnSave', 'btnNew');
 		assert.ok(shadow.text.includes('function f(btnSave) { btnSave.x(); }') && shadow.text.includes('scwin.btnNew_onclick = function'));
 		assert.match(shadow.notice, /`btnSave` 변수가 있어 `btnSave` 참조 1곳은 그대로/);
+		const destructured = rename(screen('const [btnSave] = a; const { x: btnSave2 } = b; function g(...btnSave3) { btnSave.x(); }'), 'btnSave', 'btnNew');
+		assert.ok(destructured.text.includes('const [btnSave] = a;') && destructured.text.includes('btnSave.x();'));
 		const taken = rename(screen('scwin.btnSave_onclick = function () {};\nscwin.btnNew_onclick = function () {};'), 'btnSave', 'btnNew');
 		assert.ok(taken.text.includes('ev:onclick="scwin.btnSave_onclick"') && taken.text.includes('scwin.btnSave_onclick = function'));
 		assert.match(taken.notice, /`scwin\.btnNew_onclick`가 이미 있어/);

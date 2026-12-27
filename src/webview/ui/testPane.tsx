@@ -346,7 +346,7 @@ export function TestPane({ root, script }: { root?: XmlNode; script?: string }) 
 	const draftOf = source.kind === 'submission' ? drafts.find(d => d.id === source.id) : undefined;
 	const renameInput = (where: 'side' | 'title') => renaming?.where === where && <input className={where === 'side' ? 'api-item-rename' : 'api-card-rename'} value={renaming.name} aria-label="요청 이름" autoFocus
 		onFocus={e => e.currentTarget.select()} onChange={e => setRenaming({ ...renaming, name: e.target.value })} onBlur={rename}
-		onKeyDown={e => { if (e.key === 'Enter') { rename(); if (where === 'title') { focusUrl(); } } else if (e.key === 'Escape') { e.stopPropagation(); setRenaming(undefined); } }} />;
+		onKeyDown={e => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) { rename(); if (where === 'title') { focusUrl(); } } else if (e.key === 'Escape') { e.stopPropagation(); setRenaming(undefined); } }} />;
 	const savedItem = (scope: Scope, r: SavedRequest) => renaming?.where === 'side' && renaming.scope === scope && renaming.id === r.id
 		? <div key={r.id} className="api-item">{renameInput('side')}</div>
 		: <ListItem key={r.id} method={r.method} name={r.name} sub={pathOf(r.url)} title={r.url} active={source.kind === scope && source.id === r.id}
@@ -447,7 +447,7 @@ export function TestPane({ root, script }: { root?: XmlNode; script?: string }) 
 											<KeyValueTable rows={req.headers} toggle onChange={headers => patch({ headers })} keyHint="헤더 이름" addLabel="헤더 추가" />
 											{envHeaders > 0 && <p className="api-test-note">{env!.name} 환경의 공통 헤더 {envHeaders}개도 함께 보냅니다. 같은 이름이면 이 요청의 값이 우선합니다.</p>}
 										</>}
-										{reqTab === 'Body' && <BodyEditor req={req} dataItems={dataInfo.items} baseNode={dataInfo.baseNode} onChange={patch} />}
+										{reqTab === 'Body' && <BodyEditor key={`${source.kind}:${source.id}`} req={req} dataItems={dataInfo.items} baseNode={dataInfo.baseNode} onChange={patch} />}
 										{reqTab === 'Cookies' && <div className="api-test-cookies">
 											<p className="api-test-note">{req.cookie.trim() ? '아래에 직접 입력한 Cookie 값만 보냅니다(Cookie Jar는 쓰지 않습니다).'
 												: headerCookie ? 'Headers에 지정한 Cookie가 같은 이름의 Cookie Jar 값보다 우선합니다.'
@@ -611,6 +611,7 @@ function PopFrame({ title, icon, wide, onClose, children, foot }: { title: strin
 
 function EnvPop({ config, onSave, onClose }: { config: ApiConfig; onSave(config: ApiConfig): void; onClose(): void }) {
 	const [draft, setDraft] = useState(config);
+	const [timeoutText, setTimeoutText] = useState(() => String(config.timeoutMs / 1000));
 	const [at, setAt] = useState(() => Math.max(0, config.environments.findIndex(e => e.name === config.active)));
 	const env = draft.environments[at] ?? draft.environments[0];
 	const setEnv = (part: Partial<ApiEnvironment>) => setDraft(d => ({
@@ -667,8 +668,14 @@ function EnvPop({ config, onSave, onClose }: { config: ApiConfig; onSave(config:
 			<KeyValueTable rows={env.headers} toggle onChange={headers => setEnv({ headers })} keyHint="헤더 이름" addLabel="공통 헤더 추가" />
 			{/* 저장 값은 ms(readConfig가 1~600초로 맞춤), 화면은 초 */}
 			<label className="api-test-row api-test-label" title="응답이 이 시간 안에 끝나지 않으면 요청을 중단합니다.">타임아웃(초)
-				<input type="number" min={1} max={600} step={1} value={draft.timeoutMs / 1000} aria-label="타임아웃(초)"
-					onChange={e => setDraft(d => ({ ...d, timeoutMs: Math.round(Number(e.target.value) * 1000) || d.timeoutMs }))} />
+				<input type="number" min={1} max={600} step={1} value={timeoutText} aria-label="타임아웃(초)"
+					onChange={e => {
+						const v = e.target.value;
+						setTimeoutText(v);
+						const sec = Number(v);
+						if (v.trim() && Number.isFinite(sec) && sec > 0) { setDraft(d => ({ ...d, timeoutMs: Math.round(sec * 1000) })); }
+					}}
+					onBlur={() => setTimeoutText(String(draft.timeoutMs / 1000))} />
 			</label>
 		</PopFrame>
 	);

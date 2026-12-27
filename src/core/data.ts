@@ -1,6 +1,6 @@
 import { insertNode } from './paste';
 import { assertFreeId, findNode, isWs, isXf, prefixOf, uniqueId, usedIds, VALID_ID, type XmlNode } from './xmlModel';
-import { applyEdits, eolOf, escapeText, INVALID_XML_CHAR, leadOf, setAttribute, setText, sourceChange, startTagEnd, withAttrs, type TextEdit } from './edit';
+import { applyEdits, eolOf, escapeText, INVALID_XML_CHAR, leadOf, lineIndent, setAttribute, setText, sourceChange, startTagEnd, withAttrs, type TextEdit } from './edit';
 
 /** Data 트리의 생성 루트: 지우면 하위 항목을 추가할 수 없으므로 보호한다. */
 export const isDataRoot = (n: XmlNode) => isWs(n, 'dataCollection') || isXf(n, 'model');
@@ -122,7 +122,12 @@ export function editDataFields(text: string, root: XmlNode, node: XmlNode, field
 		if (data) { replacements.push({ start: data.start, end: data.end, replacement: dataXml }); }
 		else {
 			const insertAt = text.lastIndexOf('</', node.end - 1);
-			replacements.push({ start: insertAt, end: insertAt, replacement: `${eol}${indent}\t${dataXml}${eol}${indent}` });
+			const lineStart = text.lastIndexOf('\n', insertAt - 1) + 1;
+			if (/^[ \t]*$/.test(text.slice(lineStart, insertAt))) {
+				replacements.push({ start: lineStart, end: lineStart, replacement: `${indent}${dataXml}${eol}` });
+			} else {
+				replacements.push({ start: insertAt, end: insertAt, replacement: `${eol}${indent}${dataXml}${eol}${lineIndent(text, node.start)}` });
+			}
 		}
 	}
 	const updated = applyEdits(text.slice(node.start, node.end), replacements.map(r => ({ ...r, start: r.start - node.start, end: r.end - node.start })));

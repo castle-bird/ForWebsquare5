@@ -475,7 +475,7 @@
             }
           },
           "patternProperties": {
-            "^[.+]$": {
+            "^\\[.+\\]$": {
               "type": "object",
               "markdownDescription": "이 테마에만 적용: 위와 같은 `colors`·`tokens`"
             }

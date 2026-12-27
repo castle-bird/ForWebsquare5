@@ -9,18 +9,21 @@ const UNCOMMITTED = /^0{40}$/;
 export function parseBlame(out: string): Blame {
 	const commits = new Map<string, { author: string; time: number }>(), authors: string[] = [], author: number[] = [], time: number[] = [];
 	let sha = '', line = 0;
-	for (const row of out.split('\n')) {
+	for (const row of out.split(/\r?\n/)) {
 		const head = /^([0-9a-f]{40}) \d+ (\d+)(?: \d+)?$/.exec(row);
 		if (head) {
 			sha = head[1];
 			line = Number(head[2]) - 1;
 			if (!commits.has(sha)) { commits.set(sha, { author: '', time: 0 }); }
 		} else if (row.startsWith('author ')) {
-			commits.get(sha)!.author = row.slice('author '.length);
+			const c = commits.get(sha);
+			if (c) { c.author = row.slice('author '.length); }
 		} else if (row.startsWith('author-time ')) {
-			commits.get(sha)!.time = Number(row.slice('author-time '.length));
+			const c = commits.get(sha);
+			if (c) { c.time = Number(row.slice('author-time '.length)); }
 		} else if (row.startsWith('\t')) {
-			const c = commits.get(sha)!;
+			const c = commits.get(sha);
+			if (!c) { continue; }
 			let who = -1;
 			if (!UNCOMMITTED.test(sha)) {
 				who = authors.indexOf(c.author);
@@ -38,4 +41,4 @@ export const sliceBlame = (b: Blame, from: number, count: number): Blame =>
 	({ authors: b.authors, author: b.author.slice(from, from + count), time: b.time.slice(from, from + count) });
 
 /** 문자열 offset이 몇 번째 줄인지(0부터, CRLF·CR·LF) */
-export const lineOfOffset = (text: string, offset: number) => text.slice(0, offset).match(/\r\n?|\n/g)?.length ?? 0;
+export const lineOfOffset = (text: string, offset: number) => text.slice(0, Math.max(0, offset)).match(/\r\n?|\n/g)?.length ?? 0;
