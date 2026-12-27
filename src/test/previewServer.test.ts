@@ -135,8 +135,33 @@ suite('미리보기 서버', () => {
 		await assert.rejects(get(preview.url));
 	});
 
-	test('SVG 응답에 스크립트 차단 CSP를 붙이고 HTML 보안 헤더를 보낸다', async () => {
+	test('open 도중 dispose되면 거부되고 서버를 남기지 않는다', async () => {
+		const fresh = new PreviewServer(200, 200);
+		const pending = fresh.open(root, () => closed++);
+		fresh.dispose();
+		await assert.rejects(pending, /disposed/);
+		assert.strictEqual(closed, 0);
+		// dispose 뒤 새 open이 정상 동작하고 새 포트로 200을 반환(이전 pendingOpens·listening이 남지 않음)
+		const reopened = await fresh.open(root, () => closed++);
+		reopened.publish(page('재시작'));
+		assert.strictEqual((await get(reopened.url)).status, 200);
+		fresh.dispose();
+	});
+
+	test('다른 미리보기를 닫는 동시에 새 open을 열어도 서버가 살아 있다', async () => {
+		const pending = server.open(root, () => closed++);
+		preview.close();
+		const second = await pending;
+		second.publish(page('생존'));
+		const res = await get(second.url);
+		assert.strictEqual(res.status, 200);
+		assert.ok(res.body.includes('생존'));
+		second.close();
+	});
+
+	test('AVIF 이미지와 SVG CSP·HTML 보안 헤더를 내준다', async () => {
 		fs.writeFileSync(path.join(root, 'icon.svg'), '<svg xmlns="http://www.w3.org/2000/svg"/>');
+		fs.writeFileSync(path.join(root, 'photo.avif'), 'AVIF');
 		preview.publish(page('보안'));
 		const htmlRes = await get(preview.url);
 		assert.strictEqual(htmlRes.headers['referrer-policy'], 'no-referrer');
@@ -145,5 +170,7 @@ suite('미리보기 서버', () => {
 		const svgRes = await get(at('f/icon.svg'));
 		assert.strictEqual(svgRes.status, 200);
 		assert.match(String(svgRes.headers['content-security-policy']), /default-src 'none'/);
+		const avifRes = await get(at('f/photo.avif'));
+		assert.deepStrictEqual([avifRes.status, avifRes.type, avifRes.body], [200, 'image/avif', 'AVIF']);
 	});
 });

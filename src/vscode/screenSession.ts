@@ -45,7 +45,7 @@ const SETTINGS_MENU: Record<SettingsMenuItem, [string, ...unknown[]]> = {
 };
 
 /** 웹 루트 바로 아래의 생성 폴더는 공통 JS·CSS 다시 읽기에서 제외 */
-const NOT_MODULE_DIR = new RegExp(`^[\\\\/]?(${GENERATED_DIRS}|_wpack)[\\\\/_]`, 'i');
+const NOT_MODULE_DIR = new RegExp(`^[\\\\/]?(?:${GENERATED_DIRS}|_wpack(?:babel)?_?)[\\\\/]`, 'i');
 const normPath = (p: string) => (path.sep === '\\' ? path.resolve(p).toLowerCase() : path.resolve(p));
 
 type Message<K extends ToExtension['type']> = Extract<ToExtension, { type: K }>;
@@ -270,19 +270,21 @@ export class ScreenSession {
 
 	private reloadDefinitions() {
 		this.definitions = this.trackDefinitions();
-		void this.definitions.then(d => this.post({ type: 'definitions', ...d })).then(() => this.sendDocument());
+		void this.definitions.then(d => this.disposed ? undefined : this.post({ type: 'definitions', ...d })).then(() => this.disposed ? undefined : this.sendDocument());
 	}
 
 	private reloadApi() {
 		this.api = this.loadApi();
-		void this.api.then(result => this.post({ type: 'scriptApi', ...result }));
+		void this.api.then(result => this.disposed ? undefined : this.post({ type: 'scriptApi', ...result }));
 	}
 
 	private async sendDocument() {
+		if (this.disposed) { return; }
 		const request = ++this.latest;
 		const defs = this.defsNow ?? (this.earlySent ? [] : (await this.definitions).defs);
+		if (this.disposed) { return; }
 		const msg = await documentMessage(this.document, this.panel.webview, this.webRoot, defs, await this.udcs);
-		if (request === this.latest && msg.version === this.document.version) {
+		if (!this.disposed && request === this.latest && msg.version === this.document.version) {
 			this.paletteUdcs = msg.udcs?.length || msg.projectUdcs?.length ? { version: msg.version, names: msg.udcs ?? [], project: msg.projectUdcs } : undefined;
 			await this.post(msg);
 		}
@@ -403,6 +405,7 @@ export class ScreenSession {
 		void Promise.all([this.definitions, styles]).then(async ([d, s]) => {
 			clearTimeout(this.timers.early);
 			this.timers.early = undefined;
+			if (this.disposed) { return; }
 			void post({ type: 'definitions', ...d });
 			if (this.styles === styles) { void post(s); }
 			await this.sendDocument();
@@ -428,13 +431,19 @@ export class ScreenSession {
 			});
 		},
 		format: msg => {
-			void this.queue(msg.target, async () => {
+			// 포맷은 언어 서버·확장 활성화 대기로 수 초~수십 초 걸릴 수 있어 편집 대기열 밖에서 실행하고, 끝난 뒤 버전이 바뀌었으면 결과를 버린다
+			void (async () => {
 				const linkId = linkIdOf(msg.target);
-				const text = linkId !== undefined ? await (msg.imports ? this.links.addImports(linkId, msg.version) : this.links.format(linkId, msg.version, msg.range))
-					: msg.version === this.document.version && !msg.imports ? await formatCode(this.document, msg.target) : undefined;
-				await this.post({ type: 'formatted', target: msg.target, text });
-			}).catch(e => {
-				void this.post({ type: 'formatted', target: msg.target });
+				let text: string | undefined;
+				if (linkId !== undefined) {
+					text = await (msg.imports ? this.links.addImports(linkId, msg.version) : this.links.format(linkId, msg.version, msg.range));
+				} else if (msg.version === this.document.version && !msg.imports) {
+					const formatted = await formatCode(this.document, msg.target);
+					if (this.document.version === msg.version) { text = formatted; }
+				}
+				await this.post({ type: 'formatted', target: msg.target, id: msg.id, text });
+			})().catch(e => {
+				void this.post({ type: 'formatted', target: msg.target, id: msg.id });
 				if (msg.imports) { return; }
 				const reason = errorMessage(e).split('\n')[0];
 				void vscode.window.showErrorMessage(`포맷 실패: ${reason}`);

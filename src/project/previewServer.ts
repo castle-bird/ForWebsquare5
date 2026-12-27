@@ -7,11 +7,12 @@ import { realpath, stat } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import * as path from 'node:path';
+import { pipeline } from 'node:stream';
 import { isInside } from './paths';
 import { pageHtml, updatePayload, type PreviewPage } from './snapshot';
 
 const ASSET_TYPES: Record<string, string> = {
-	'.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.svg': 'image/svg+xml', '.webp': 'image/webp',
+	'.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.svg': 'image/svg+xml', '.webp': 'image/webp', '.avif': 'image/avif',
 	'.ico': 'image/x-icon', '.bmp': 'image/bmp', '.css': 'text/css; charset=utf-8',
 	'.woff': 'font/woff', '.woff2': 'font/woff2', '.ttf': 'font/ttf', '.otf': 'font/otf', '.eot': 'application/vnd.ms-fontobject',
 };
@@ -46,6 +47,8 @@ interface Entry {
 export class PreviewServer {
 	private listening?: Promise<Server>;
 	private readonly entries = new Map<string, Entry>();
+	private pendingOpens = 0;
+	private generation = 0;
 	private port = 0;
 
 	/** 시간은 테스트에서만 바꾼다 */
@@ -53,7 +56,17 @@ export class PreviewServer {
 
 	/** onClosed: 브라우저가 닫혀 미리보기가 끝났을 때(끝난 뒤에는 publish가 아무것도 하지 않는다). 첫 publish 전에는 요청에 404 */
 	async open(webRoot: string, onClosed: () => void, engineRoot?: string): Promise<Preview> {
-		await this.start();
+		const gen = this.generation;
+		this.pendingOpens++;
+		try {
+			await this.start();
+		} finally {
+			this.pendingOpens--;
+		}
+		if (this.generation !== gen) {
+			this.maybeShutdown();
+			throw new Error('Preview server disposed');
+		}
 		const id = randomBytes(16).toString('hex');
 		const entry: Entry = { id, webRoot, engineRoot, clients: new Set(), onClosed };
 		this.entries.set(id, entry);
@@ -78,20 +91,32 @@ export class PreviewServer {
 
 	/** 열린 미리보기가 모두 끝나면 서버도 끈다 */
 	dispose(): void {
+		this.generation++;
 		for (const entry of [...this.entries.values()]) { this.finish(entry, false); }
+		this.maybeShutdown();
 	}
 
 	private start(): Promise<Server> {
-		this.listening ??= new Promise<Server>((resolve, reject) => {
-			const server = createServer((req, res) => this.handle(req, res));
-			server.once('error', reject);
-			server.listen(0, '127.0.0.1', () => {
-				this.port = (server.address() as AddressInfo).port;
-				resolve(server);
+		if (!this.listening) {
+			const promise = new Promise<Server>((resolve, reject) => {
+				const server = createServer((req, res) => this.handle(req, res));
+				server.once('error', reject);
+				server.listen(0, '127.0.0.1', () => {
+					this.port = (server.address() as AddressInfo).port;
+					resolve(server);
+				});
 			});
-		});
-		this.listening.catch(() => { this.listening = undefined; });
+			promise.catch(() => { if (this.listening === promise) { this.listening = undefined; } });
+			this.listening = promise;
+		}
 		return this.listening;
+	}
+
+	private maybeShutdown(): void {
+		if (this.entries.size || this.pendingOpens) { return; }
+		const server = this.listening;
+		this.listening = undefined;
+		void server?.then(s => { s.close(); s.closeAllConnections(); }, () => undefined);
 	}
 
 	private idleAfter(entry: Entry, ms: number): void {
@@ -104,12 +129,8 @@ export class PreviewServer {
 		clearTimeout(entry.timer);
 		for (const client of entry.clients) { client.end(); }
 		entry.clients.clear();
+		this.maybeShutdown();
 		if (notify) { entry.onClosed(); }
-		if (!this.entries.size) {
-			const server = this.listening;
-			this.listening = undefined;
-			void server?.then(s => { s.close(); s.closeAllConnections(); });
-		}
 	}
 
 	private send(res: ServerResponse, data: string): void {
@@ -170,13 +191,14 @@ export class PreviewServer {
 		const file = path.resolve(webRoot, relative);
 		if (!type || relative.includes('\0') || !isInside(file, path.resolve(webRoot))) { return deny(404); }
 		void Promise.all([stat(file), realpath(file), realpath(webRoot)]).then(([info, realFile, realRoot]) => {
+			if (res.destroyed || res.writableEnded) { return; }
 			if (!info.isFile() || !isInside(realFile, realRoot)) { return deny(404); }
 			res.writeHead(200, {
 				'Content-Type': type, 'Content-Length': info.size, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff',
 				'Referrer-Policy': 'no-referrer', 'Cross-Origin-Resource-Policy': 'same-origin',
 				...type === 'image/svg+xml' && { 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'" },
 			});
-			createReadStream(realFile).on('error', () => res.destroy()).pipe(res);
-		}, () => deny(404));
+			pipeline(createReadStream(realFile), res, () => undefined);
+		}, () => { if (!res.destroyed && !res.writableEnded) { deny(404); } });
 	}
 }

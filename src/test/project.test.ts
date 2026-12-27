@@ -507,17 +507,22 @@ suite('styles', () => {
 	test('이미지 탐색(findWebImages)과 인라인 style url 치환(resolveStyleUrls): 생성 폴더·루트 밖 경로 제외', async () => {
 		const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ws5-imgs-'));
 		try {
-			fs.mkdirSync(path.join(root, 'cm', 'img'), { recursive: true });
+			fs.mkdirSync(path.join(root, 'cm', 'img', 'folder.png'), { recursive: true });
 			fs.mkdirSync(path.join(root, 'node_modules', 'pkg'), { recursive: true });
 			fs.mkdirSync(path.join(root, '_wpack'), { recursive: true });
+			fs.mkdirSync(path.join(root, '_wpack_'), { recursive: true });
+			fs.mkdirSync(path.join(root, '_wpackbabel_'), { recursive: true });
 			fs.mkdirSync(path.join(root, '.hidden'), { recursive: true });
 			fs.writeFileSync(path.join(root, 'cm', 'img', 'b.svg'), '');
 			fs.writeFileSync(path.join(root, 'cm', 'img', 'a.png'), '');
 			fs.writeFileSync(path.join(root, 'cm', 'img', 'readme.txt'), '');
 			fs.writeFileSync(path.join(root, 'node_modules', 'pkg', 'skip.png'), '');
 			fs.writeFileSync(path.join(root, '_wpack', 'skip.png'), '');
+			fs.writeFileSync(path.join(root, '_wpack_', 'skip.png'), '');
+			fs.writeFileSync(path.join(root, '_wpackbabel_', 'skip.png'), '');
 			fs.writeFileSync(path.join(root, '.hidden', 'skip.png'), '');
 			assert.deepStrictEqual(await findWebImages(root), ['/cm/img/a.png', '/cm/img/b.svg']);
+			assert.strictEqual((await findWebImages(root, 1)).length, 1, 'maxFiles 제한 시 조기 중단');
 			const toUri = (p: string) => 'U:' + path.relative(root, p).split(path.sep).join('/');
 			assert.strictEqual(resolveStyleUrls('background-image:url(/cm/img/a.png);color:red;', root, toUri), 'background-image:url("U:cm/img/a.png");color:red;');
 			assert.strictEqual(resolveStyleUrls('background-image:url(data:image/png;base64,AA);', root, toUri), undefined);

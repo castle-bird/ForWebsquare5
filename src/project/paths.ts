@@ -1,3 +1,4 @@
+import type { Dirent } from 'node:fs';
 import { access, readdir } from 'node:fs/promises';
 import * as path from 'node:path';
 import { toWebPath } from '../core/webPath';
@@ -46,20 +47,27 @@ export async function mapLimit<T, R>(items: readonly T[], limit: number, fn: (it
 }
 
 /** skip: 들어가지 않을 하위 폴더(찾는 것이 그 안에 있을 리 없는 큰 폴더를 건너뛰어 빠르게) */
-export async function findDirs(root: string, test: (dir: string, names: string[]) => boolean, maxDepth = 8, skip?: (name: string, dir: string) => boolean): Promise<string[]> {
+export async function findDirs(
+	root: string,
+	test: (dir: string, names: string[], entries: readonly Dirent[]) => boolean,
+	maxDepth = 8,
+	skip?: (name: string, dir: string) => boolean,
+	stop?: () => boolean,
+): Promise<string[]> {
 	const results: string[] = [];
 	let level = [root];
 	let visited = 0;
-	for (let depth = 0; level.length && depth <= maxDepth && visited < 20_000; depth++) {
+	for (let depth = 0; level.length && depth <= maxDepth && visited < 20_000 && !stop?.(); depth++) {
 		const batch = level.slice(0, 20_000 - visited);
 		visited += batch.length;
 		const loaded = await mapLimit(batch, 32, async dir => ({
 			dir,
-			entries: await readdir(dir, { withFileTypes: true }).catch(() => []),
+			entries: stop?.() ? [] : await readdir(dir, { withFileTypes: true }).catch(() => []),
 		}));
 		const next: string[] = [];
 		for (const { dir, entries } of loaded) {
-			if (test(dir, entries.map(e => e.name))) {
+			if (stop?.()) { break; }
+			if (test(dir, entries.map(e => e.name), entries)) {
 				results.push(dir);
 			}
 			for (const e of entries) {

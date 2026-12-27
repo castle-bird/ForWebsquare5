@@ -200,6 +200,7 @@ const minimapPlugin = ViewPlugin.fromClass(class {
 		this.offset = offset;
 		Object.assign(this.slider.style, { top: `${sliderTop}px`, height: `${sliderHeight}px` });
 		const ratio = window.devicePixelRatio || 1, width = this.dom.clientWidth, height = this.dom.clientHeight;
+		if (width <= 0 || height <= 0) { return; }
 		if (this.canvas.width !== Math.round(width * ratio) || this.canvas.height !== Math.round(height * ratio)) {
 			// 보이는 크기는 CSS(100%)가 미니맵에 맞춘다: clientHeight는 반올림이라 배율 125% 등에서 px로 박으면 1px 미만 삐져나가 바깥 스크롤이 생긴다
 			Object.assign(this.canvas, { width: Math.round(width * ratio), height: Math.round(height * ratio) });
@@ -207,7 +208,7 @@ const minimapPlugin = ViewPlugin.fromClass(class {
 		}
 		const total = lines.total;
 		const typing = performance.now() < this.typingUntil && this.tileRows > 0;
-		if ((this.stale && !typing) || start < this.tileStart || start + rows + 1 > this.tileStart + this.tileRows) {
+		if ((this.stale && !typing) || start < this.tileStart || Math.min(total + 1, start + rows + 1) > this.tileStart + this.tileRows) {
 			this.paintTile(Math.max(1, start - rows), Math.min(total, start + rows * 2), width, ratio, lines);
 		}
 		const g = this.canvas.getContext('2d')!;

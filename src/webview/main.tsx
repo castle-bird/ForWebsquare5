@@ -180,7 +180,8 @@ function App() {
 		/** 소스 보기 대상(그리드 안 column 등 누른 노드 그대로) */
 		source?: XmlNode;
 		grid?: { hasFooter: boolean; at: number; onColumn: boolean; column?: { index: number; cells: number[]; left: boolean; right: boolean } } }>();
-	const [gridBind, setGridBind] = useState<{ grid: number; list: number }>();
+	const gridBindSeq = useRef(0);
+	const [gridBind, setGridBind] = useState<{ id: number; grid: number; list: number }>();
 	const [gridCreate, setGridCreate] = useState<{ target: XmlNode; version: number }>();
 	const linkTabs = useLinkTabs(activeTab, LOADING);
 	// 보고 있던 연결 탭이 지워지면 Design으로
@@ -260,10 +261,46 @@ function App() {
 
 	// 처음에는 한 단계만 펼침: Outline은 Body, Data는 DataCollection·Submission 루트(바로 목록이 보이게)
 	const outline = useFold(n => n === body), data = useFold(n => dataRoots.includes(n));
-	// 구조 편집으로 노드 번호가 바뀌면 펼침 상태도 같은 노드로(번호 그대로 두면 엉뚱한 줄이 접히거나 펼쳐진다)
+	// 구조 편집으로 노드 번호가 바뀌면 펼침 상태·열린 메뉴·그리드 바인딩 팝업도 같은 노드로 따라간다(속성 변경만으로는 실행되지 않는다)
 	const remap = useEditorStore(s => s.remap);
-	// eslint-disable-next-line react-hooks/exhaustive-deps -- outline·data 객체는 매 렌더 새로 만들어짐
-	useEffect(() => { if (remap) { outline.remap(remap.to); data.remap(remap.to); } }, [remap]);
+	useEffect(() => {
+		if (!remap) { return; }
+		outline.remap(remap.to);
+		data.remap(remap.to);
+		const latest = useEditorStore.getState().doc;
+		setGridBind(cur => {
+			if (!cur) { return cur; }
+			const g = remap.to(cur.grid), l = remap.to(cur.list);
+			return g !== undefined && l !== undefined ? { ...cur, grid: g, list: l } : undefined;
+		});
+		setDataMenu(cur => {
+			if (!cur) { return cur; }
+			const index = cur.index < 0 ? cur.index : remap.to(cur.index);
+			if (index === undefined) { return undefined; }
+			const grid = cur.grid && (() => {
+				const at = remap.to(cur.grid.at);
+				if (at === undefined) { return undefined; }
+				const col = cur.grid.column && (() => {
+					const ci = remap.to(cur.grid.column.index);
+					const cells = cur.grid.column.cells.flatMap(i => { const n = remap.to(i); return n !== undefined ? [n] : []; });
+					return ci !== undefined && cells.length ? { ...cur.grid.column, index: ci, cells } : undefined;
+				})();
+				return { ...cur.grid, at, column: col };
+			})();
+			if (cur.grid && !grid) { return undefined; }
+			const wrap = cur.wrap && latest && (() => {
+				const indexes = cur.wrap.indexes.flatMap(i => { const n = remap.to(i); return n !== undefined ? [n] : []; });
+				return indexes.length === cur.wrap.indexes.length ? { ...cur.wrap, indexes, version: latest.version } : undefined;
+			})();
+			const pasteAt = cur.pasteAt !== undefined ? remap.to(cur.pasteAt) : undefined;
+			const unmerge = cur.unmerge?.flatMap(i => { const n = remap.to(i); return n !== undefined ? [n] : []; });
+			const latestRoot = latest?.root;
+			const source = cur.source && latestRoot ? nodeAt(latestRoot, remap.to(cur.source.index)) : undefined;
+			const events = cur.events && latestRoot ? nodeAt(latestRoot, remap.to(cur.events.index)) : undefined;
+			return { ...cur, index, grid, wrap, pasteAt, unmerge: unmerge?.length ? unmerge : undefined, source, events };
+		});
+		// eslint-disable-next-line react-hooks/exhaustive-deps -- outline·data 객체는 매 렌더 새로 만들어짐
+	}, [remap]);
 	const openEventHandler = useEventHandler({ doc, defs: defs?.defs, events, scriptRef, editAttr, showScript: () => setActiveTab('Script') });
 	// 소스 보기 ↔ 디자인에서 보기: 노드 위치(start·end)는 원문 기준, 편집기는 CRLF를 한 글자로 센다
 	const sourceRef = useRef<CodeEditorHandle>(null);
@@ -348,7 +385,7 @@ function App() {
 		setSelected(index);
 		if (isGrid) {
 			const list = dataCollection?.children.find(c => isWs(c, 'dataList') && `data:${c.attrs.id}` === value);
-			if (list) { setGridBind({ grid: index, list: list.index }); }
+			if (list) { setGridBind({ id: ++gridBindSeq.current, grid: index, list: list.index }); }
 			return;
 		}
 		post({ type: 'setAttr', version: doc.version, index, name: 'ref', value });
@@ -492,14 +529,17 @@ function App() {
 				</div>
 			</Panel>
 		</Group>
-		{dataMenu && <Menu key={`${dataMenu.x},${dataMenu.y}`} x={dataMenu.x} y={dataMenu.y} onClose={() => setDataMenu(undefined)}>
-				{(dataMenu.cssRules || dataMenu.events || dataMenu.source) && <>
-					{dataMenu.source && <button role="menuitem" onClick={() => { setDataMenu(undefined); showSource(dataMenu.source!); }}>소스 보기<kbd>F12</kbd></button>}
-					{dataMenu.events && <Submenu label="이벤트">
-						{eventMenuItems(dataMenu.events, defFor(dataMenu.events)).map((item, i, items) => <Fragment key={item.name}>
+		{dataMenu && (() => {
+			const sourceNode = dataMenu.source && root ? nodeAt(root, dataMenu.source.index) : dataMenu.source;
+			const eventsNode = dataMenu.events && root ? nodeAt(root, dataMenu.events.index) : dataMenu.events;
+			return <Menu key={`${dataMenu.x},${dataMenu.y}`} x={dataMenu.x} y={dataMenu.y} onClose={() => setDataMenu(undefined)}>
+				{(dataMenu.cssRules || eventsNode || sourceNode) && <>
+					{sourceNode && <button role="menuitem" onClick={() => { setDataMenu(undefined); showSource(sourceNode); }}>소스 보기<kbd>F12</kbd></button>}
+					{eventsNode && <Submenu label="이벤트">
+						{eventMenuItems(eventsNode, defFor(eventsNode)).map((item, i, items) => <Fragment key={item.name}>
 							{i > 0 && item.rank !== items[i - 1].rank && <div className="menu-separator" role="separator" />}
-							<button role="menuitem" title={item.handler ? `${item.handler}로 이동` : `scwin.${dataMenu.events!.attrs.id ?? '{ID}'}_${item.name} 만들기`}
-								onClick={() => { setDataMenu(undefined); openEventHandler(dataMenu.events!, item.name); }}>
+							<button role="menuitem" title={item.handler ? `${item.handler}로 이동` : `scwin.${eventsNode.attrs.id ?? '{ID}'}_${item.name} 만들기`}
+								onClick={() => { setDataMenu(undefined); openEventHandler(eventsNode, item.name); }}>
 								{item.label}{item.handler && <span className="menu-detail">{item.handler}</span>}</button>
 						</Fragment>)}
 					</Submenu>}
@@ -514,7 +554,7 @@ function App() {
 					{(!dataMenu.mergeOnly || dataMenu.merge !== undefined || dataMenu.pasteAt !== undefined || dataMenu.wrap) && <div className="menu-separator" role="separator" />}
 				</>}
 				{dataMenu.wrap && <button role="menuitem" disabled={!!dataMenu.wrap.problem} title={dataMenu.wrap.problem}
-					onClick={() => { setDataMenu(undefined); useEditorStore.getState().wrap(dataMenu.wrap!.indexes, dataMenu.wrap!.version); }}>그룹으로 감싸기</button>}
+					onClick={() => { setDataMenu(undefined); useEditorStore.getState().wrap(dataMenu.wrap!.indexes, useEditorStore.getState().doc?.version ?? dataMenu.wrap!.version); }}>그룹으로 감싸기</button>}
 				{dataMenu.mergeOnly ? null : dataMenu.grid ? (Object.keys(GRID_MENU) as (keyof typeof GRID_MENU)[]).filter(part => part !== 'columnLeft' || dataMenu.grid!.onColumn).map(part => <button key={part} role="menuitem" disabled={part === 'footer' && dataMenu.grid!.hasFooter}
 					onClick={() => { if (doc) { post({ type: 'addGridPart', version: doc.version, index: dataMenu.index, part, at: dataMenu.grid!.at }); } setDataMenu(undefined); }}>
 					{part === 'column' && dataMenu.grid!.onColumn ? '오른쪽에 Column 추가' : GRID_MENU[part]}</button>).concat(dataMenu.grid.column ? [
@@ -542,7 +582,8 @@ function App() {
 						onClick={() => { setDataMenu(undefined); useEditorStore.getState().paste(undefined, { index: dataMenu.pasteAt!, position }); }}>
 						붙여 넣기 &gt; {position === 'before' ? '앞' : '뒤'}</button>)}
 				</>}
-			</Menu>}
+			</Menu>;
+		})()}
 		{settingsMenu && <Menu anchor={settingsMenu} placement="bottom-end" onClose={() => setSettingsMenu(undefined)}>
 			<Submenu label="패널 글꼴 변경">
 				{(['ui', 'editor'] as const).map(font => <button key={font} role="menuitemradio" aria-checked={panelFont === font}
@@ -583,7 +624,7 @@ function App() {
 		{gridBind && root && (() => {
 			const grid = nodeAt(root, gridBind.grid), list = nodeAt(root, gridBind.list);
 			if (!grid || !list) { return null; }
-			return <GridBindDialog key={`${gridBind.grid}:${gridBind.list}`} gridId={grid.attrs.id ?? ''} listId={list.attrs.id ?? ''} columnCount={listColumns(list).length}
+			return <GridBindDialog key={gridBind.id} gridId={grid.attrs.id ?? ''} listId={list.attrs.id ?? ''} columnCount={listColumns(list).length}
 				hasContent={grid.children.some(c => /:(header|gBody)$/.test(c.tag))} onClose={() => setGridBind(undefined)}
 				onConfirm={(mode, extras) => { if (doc) { post({ type: 'bindGrid', version: doc.version, index: grid.index, list: list.index, mode, extras }); } setGridBind(undefined); }} />;
 		})()}

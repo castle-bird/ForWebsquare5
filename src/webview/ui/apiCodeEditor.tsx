@@ -53,8 +53,12 @@ const jsonLanguage = StreamLanguage.define<{ depth: number }>({
 	languageData: { closeBrackets: { brackets: ['"', '[', '{'] } },
 });
 
+/** 대용량 JSON(예: 수 MB 응답)에서 접기 탐색이 UI를 멈추지 않도록 상한을 둔다 */
+const MAX_FOLD_SCAN = 128 * 1024;
+
 /** JSON 객체({})·배열([]) 여러 줄 접기·펼치기(문자열 안 괄호는 무시, iterRange로 대용량 응답도 복사 없이 탐색) */
 const jsonFold = foldService.of((state, lineStart, lineEnd) => {
+	if (lineEnd >= state.doc.length || lineEnd - lineStart > MAX_FOLD_SCAN) { return null; }
 	const line = state.doc.sliceString(lineStart, lineEnd);
 	const openers: { pos: number; close: string }[] = [];
 	let inStr = false, esc = false;
@@ -75,11 +79,13 @@ const jsonFold = foldService.of((state, lineStart, lineEnd) => {
 	const stack = [opener.close];
 	const iter = state.doc.iterRange(opener.pos + 1);
 	let pos = opener.pos + 1;
+	let scanned = 0;
 	inStr = false;
 	esc = false;
 	while (!iter.next().done) {
 		const chunk = iter.value;
 		for (let i = 0; i < chunk.length; i++, pos++) {
+			if (++scanned > MAX_FOLD_SCAN) { return null; }
 			const ch = chunk[i];
 			if (inStr) {
 				if (esc) { esc = false; } else if (ch === '\\') { esc = true; } else if (ch === '"') { inStr = false; }

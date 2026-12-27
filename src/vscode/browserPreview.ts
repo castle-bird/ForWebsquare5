@@ -13,6 +13,7 @@ export const disposeBrowserPreviews = () => server.dispose();
 export class BrowserPreview {
 	private opened?: Promise<Preview>;
 	private preview?: Preview;
+	private disposed = false;
 	/** 마지막으로 받은 CSS(주소 바꾼 것)·외부 폰트 */
 	private css: string[] = [];
 	private imports: string[] = [];
@@ -23,10 +24,17 @@ export class BrowserPreview {
 
 	/** 처음이면 서버에 등록하고, 이미 열려 있으면 같은 주소를 다시 연다 */
 	async open(page: BrowserPage): Promise<void> {
-		this.opened ??= server.open(this.webRoot, () => { this.opened = this.preview = undefined; this.notify(false); }, this.engineRoot)
-			.then(preview => { this.preview = preview; this.notify(true); return preview; })
+		if (this.disposed) { return; }
+		this.opened ??= server.open(this.webRoot, () => { this.opened = this.preview = undefined; if (!this.disposed) { this.notify(false); } }, this.engineRoot)
+			.then(preview => {
+				if (this.disposed) { preview.close(); return preview; }
+				this.preview = preview;
+				this.notify(true);
+				return preview;
+			})
 			.catch(e => { this.opened = undefined; throw e; });
 		const preview = await this.opened;
+		if (this.disposed) { preview.close(); return; }
 		this.update(page);
 		await vscode.env.openExternal(vscode.Uri.parse(preview.url));
 	}
@@ -52,6 +60,7 @@ export class BrowserPreview {
 	}
 
 	dispose(): void {
+		this.disposed = true;
 		this.preview?.close();
 		this.opened = this.preview = undefined;
 	}

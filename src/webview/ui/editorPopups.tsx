@@ -1,5 +1,5 @@
 // 데이터·Submission·선택 항목·그리드 팝업: 열기, 최신 노드 찾기, 적용 응답과 오류를 한곳에서 관리한다.
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { ToExtension, ToWebview } from '../../core/protocol';
 import { defOf, findNode, isWs, isXf, nodeAt, type XmlNode } from '../../core/xmlModel';
 import { isDataNode, modelParts } from '../../core/data';
@@ -17,13 +17,31 @@ type Popup = { key: string; error?: string; busy?: boolean } & (
 	| { kind: 'submission'; initial: SubmissionFields; source?: { id?: string; index: number } }
 	| { kind: 'choices'; index: number; id?: string; choices: ChoicesKind }
 	| { kind: 'gridCells'; index: number; id?: string }
-	| ({ kind: 'image' } & ImagePickerRequest));
+	| ({ kind: 'image'; target?: number } & ImagePickerRequest));
 
 export function useEditorPopups(openEventHandler: ReturnType<typeof useEventHandler>, revealSubmissions: () => void) {
-	const doc = useEditorStore(s => s.doc), defs = useEditorStore(s => s.defs), setSelected = useEditorStore(s => s.setSelected);
+	const doc = useEditorStore(s => s.doc), defs = useEditorStore(s => s.defs), selected = useEditorStore(s => s.selected), remap = useEditorStore(s => s.remap), setSelected = useEditorStore(s => s.setSelected);
 	const root = doc?.root, body = root?.children.find(c => c.tag === 'body');
 	const { model, dataCollection, submissions } = modelParts(root);
 	const [popups, setPopups] = useState<Popup[]>([]);
+	const lastRemap = useRef(remap);
+
+	// 비모달 이미지 선택창: 구조 변경이면 대상 번호를 따라가고, 다른 노드를 선택하거나 대상이 지워지면 닫아 엉뚱한 노드에 덮어쓰지 않게 한다
+	useEffect(() => {
+		const r = remap !== lastRemap.current ? remap : undefined;
+		lastRemap.current = remap;
+		setPopups(curr => {
+			let changed = false;
+			const next: Popup[] = [];
+			for (const p of curr) {
+				if (p.kind !== 'image') { next.push(p); continue; }
+				const target = r && p.target !== undefined ? r.to(p.target) : p.target;
+				if (target === undefined || target !== selected) { changed = true; continue; }
+				if (target !== p.target) { changed = true; next.push({ ...p, target }); } else { next.push(p); }
+			}
+			return changed ? next : curr;
+		});
+	}, [selected, remap]);
 
 	const updatePopup = (key: string, patch: Pick<Popup, 'error' | 'busy'>) => setPopups(curr => curr.map(p => p.key === key ? { ...p, ...patch } : p));
 	const closePopup = (key: string) => setPopups(curr => curr.filter(p => p.key !== key));
@@ -83,7 +101,8 @@ export function useEditorPopups(openEventHandler: ReturnType<typeof useEventHand
 		setPopups(curr => [...curr.filter(p => p.kind !== 'gridCells'), { key: `gridCells:${grid.attrs.id ?? grid.index}`, kind: 'gridCells', index: grid.index, id: grid.attrs.id }]);
 	};
 	const openImagePicker = (req: ImagePickerRequest) => {
-		setPopups(curr => [...curr.filter(p => p.kind !== 'image'), { key: `image:${crypto.randomUUID()}`, kind: 'image', ...req }]);
+		const target = useEditorStore.getState().selected;
+		setPopups(curr => [...curr.filter(p => p.kind !== 'image'), { key: `image:${crypto.randomUUID()}`, kind: 'image', target, ...req }]);
 	};
 	const openEditor = (index: number) => {
 		const n = body && nodeAt(body, index);
@@ -92,7 +111,10 @@ export function useEditorPopups(openEventHandler: ReturnType<typeof useEventHand
 		const def = n && defOf(n, defs?.defs);
 		if (n && def?.realType === 'image') {
 			setSelected(index);
-			openImagePicker(srcPickRequest(n, value => useEditorStore.getState().editAttr('src', value, index)));
+			openImagePicker(srcPickRequest(n, value => {
+				const cur = useEditorStore.getState().selected;
+				if (cur !== undefined) { useEditorStore.getState().editAttr('src', value, cur); }
+			}));
 			return true;
 		}
 		const kind = n && choicesKind(n, def);
