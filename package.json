@@ -11,14 +11,27 @@
     "url": "https://github.com/castle-bird/ForWebsquare5/issues"
   },
   "homepage": "https://github.com/castle-bird/ForWebsquare5#readme",
-  "description": "VS Code에서 WebSquare5 에디터를 사용할 수 있게 해주는 비공식 확장",
-  "version": "1.32.2",
+  "description": "웹스퀘어5(WebSquare5) 비공식 에디터 — Design 디자이너, Script, MyBatis, API 테스트, ERD",
+  "version": "1.32.3",
   "icon": "media/logo.png",
+  "galleryBanner": {
+    "color": "#F3F6FC",
+    "theme": "light"
+  },
   "engines": {
     "vscode": "^1.125.0"
   },
   "categories": [
+    "Visualization",
+    "Programming Languages",
     "Other"
+  ],
+  "keywords": [
+    "websquare",
+    "websquare5",
+    "웹스퀘어",
+    "mybatis",
+    "egov"
   ],
   "capabilities": {
     "untrustedWorkspaces": {
